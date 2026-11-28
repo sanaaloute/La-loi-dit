@@ -99,3 +99,22 @@ async def test_pipeline_embeds_children_only(tmp_path):
     assert vectors[3] == [0.0] * 4
     assert vectors[1] == [1.0] * 4
     assert vectors[2] == [1.0] * 4
+
+
+@pytest.mark.asyncio
+async def test_wedged_embedding_call_is_bounded(monkeypatch):
+    # Regression: an ESTABLISHED but silent connection must not freeze the
+    # event loop forever — the asyncio-level hard cap bounds the call even
+    # when litellm's own timeout does not fire.
+    import asyncio as _a
+
+    import litellm as _lt
+
+    async def _never_returns(**kwargs):
+        await _a.sleep(3600)
+
+    monkeypatch.setattr(_lt, "aembedding", _never_returns)
+    settings = Settings(embedding_dimension=8, llm_timeout_seconds=0.05)
+    emb = LiteLLMEmbeddings(settings)
+    with pytest.raises(_a.TimeoutError):
+        await emb._embed_batch(["hello"])

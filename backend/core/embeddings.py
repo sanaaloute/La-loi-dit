@@ -120,6 +120,12 @@ class LiteLLMEmbeddings:
         # the whole ingestion run; a bounded failure marks the document
         # failed — re-ingestable — and the run continues with the next one.
         kwargs["timeout"] = self.settings.llm_timeout_seconds
+        # asyncio-level hard cap around the call: litellm's own timeout does
+        # not always fire (observed: an ESTABLISHED but silent Cloudflare
+        # connection blocked a read for hours despite timeout=120), which
+        # froze the whole event loop at 0% CPU. wait_for cancels the request
+        # no matter what state the HTTP client is stuck in.
+        hard_timeout = float(self.settings.llm_timeout_seconds) * 2
         # Bounded retries with backoff: the embedding provider occasionally
         # drops a connection mid-request; one transient hiccup must not fail
         # a whole document.
@@ -129,11 +135,12 @@ class LiteLLMEmbeddings:
             litellm.InternalServerError,
             litellm.RateLimitError,
             litellm.ServiceUnavailableError,
+            asyncio.TimeoutError,
         )
         last_exc: Optional[Exception] = None
         for attempt in range(3):
             try:
-                resp = await litellm.aembedding(**kwargs)
+                resp = await asyncio.wait_for(litellm.aembedding(**kwargs), timeout=hard_timeout)
                 return [list(item["embedding"]) for item in resp.data]
             except transient as exc:
                 last_exc = exc
