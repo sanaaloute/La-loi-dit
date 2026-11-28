@@ -90,11 +90,18 @@ async def list_sources(
             parts = path.split("/legal_docs/", 1)[1].split("/")
             if len(parts) > 1:
                 folder = parts[0]
-        if folder == "to_ingest":
-            # `to_ingest/` is the staging dir of the bulk official-source
-            # downloads (Assemblée, LégiBurkina) — an implementation detail,
-            # not a legal category: they are Burkina Faso official texts.
+        if folder == "to_ingest" or folder.startswith("shard"):
+            # `to_ingest/` and the shard staging dirs hold the bulk
+            # official-source downloads (Assemblée, LégiBurkina) — an
+            # implementation detail, not a legal category: they are
+            # Burkina Faso official texts.
             folder = "bf"
+        if not folder:
+            # Journal entries without a path (older bulk ingests): fall back
+            # to the crawler filename prefix to recover the source corpus.
+            name_hint = str(jentry.get("document_name") or "").lower()
+            if name_hint.startswith(("legiburkina_", "assemblee_")):
+                folder = "bf"
         meta = doc_meta.get(path.rsplit("/", 1)[-1], {}) if path else {}
         # The manifest title (curated or backfilled) wins over the journal's
         # ingest-time name, which is the raw crawler filename for bulk downloads.
