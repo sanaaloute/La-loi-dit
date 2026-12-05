@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Building2, Loader2, LogOut, Settings, Trash2, UserCircle } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, Building2, CreditCard, Loader2, LogOut, Settings, Trash2, UserCircle } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import ErrorCard from "@/components/ui/ErrorCard";
 import GatePanel from "@/components/ui/GatePanel";
@@ -13,7 +14,9 @@ import {
   deleteAccount,
   logout,
   me,
+  myPayments,
   usageMe,
+  type PaymentRecord,
   type UsageResponse,
   type UserProfile,
 } from "@/lib/api";
@@ -22,10 +25,29 @@ function formatNumber(n: number): string {
   return n.toLocaleString("fr-FR");
 }
 
+const TIER_LABELS: Record<string, string> = {
+  gratuit: "Gratuit",
+  pro: "Pro",
+  cabinet: "Cabinet",
+};
+
+const PAYMENT_STATUS_LABELS: Record<string, { label: string; className: string }> = {
+  pending: { label: "En attente", className: "border-warn-border/60 bg-warn-bg text-warn-text" },
+  paid: { label: "Payé", className: "border-accent/40 bg-accent/10 text-accent" },
+  failed: { label: "Échoué", className: "border-red-700/30 bg-red-700/10 text-red-700" },
+  cancelled: { label: "Annulé", className: "border-gray-300 bg-gray-100 text-gray-500" },
+};
+
+function formatDate(iso: string): string {
+  if (!iso || iso.length < 10) return "—";
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+}
+
 export default function ComptePage() {
   const [token, setToken] = useAuthToken();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [usage, setUsage] = useState<UsageResponse | null>(null);
+  const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -38,11 +60,14 @@ export default function ComptePage() {
     setError(null);
     setProfile(null);
     setUsage(null);
-    Promise.all([me(token), usageMe(token)])
-      .then(([p, u]) => {
+    setPayments([]);
+    // Payment history failure must not break the whole page: degrade to [].
+    Promise.all([me(token), usageMe(token), myPayments(token).catch(() => [] as PaymentRecord[])])
+      .then(([p, u, pay]) => {
         if (cancelled) return;
         setProfile(p);
         setUsage(u);
+        setPayments(pay);
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : "Une erreur est survenue.");
@@ -84,6 +109,16 @@ export default function ComptePage() {
       : pct > 80
         ? "bg-warn-border"
         : "bg-accent";
+
+  const credits = usage?.credits;
+  const creditsBalance = credits?.balance ?? null;
+  const creditsMonthly = credits?.monthly_credits ?? 0;
+  const creditsPct =
+    creditsBalance !== null && creditsMonthly > 0
+      ? Math.min(100, (creditsBalance / creditsMonthly) * 100)
+      : 0;
+  const creditsBarClass =
+    creditsPct <= 10 ? "bg-red-700" : creditsPct <= 25 ? "bg-warn-border" : "bg-accent";
 
   // History comes most-recent-first; display ascending. Bar height = total tokens.
   const days = useMemo(() => [...(usage?.history ?? [])].reverse(), [usage]);
@@ -161,6 +196,89 @@ export default function ComptePage() {
                 </div>
               </section>
             )}
+
+            {/* Subscription & AI credits */}
+            <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-panel sm:p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                  <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+                  Abonnement & crédits IA
+                </h2>
+                <Link
+                  href="/tarifs"
+                  className="flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 px-3 py-1.5 text-xs font-medium text-accent transition-colors hover:bg-accent/20"
+                >
+                  <CreditCard className="h-3.5 w-3.5" />
+                  Voir les offres
+                </Link>
+              </div>
+              <p className="mb-3 text-sm text-gray-700">
+                Offre actuelle :{" "}
+                <strong className="text-gray-900">{TIER_LABELS[usage.tier] ?? usage.tier}</strong>
+              </p>
+              {credits?.enabled && creditsBalance !== null ? (
+                <div className="mb-2">
+                  <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                    <p className="text-sm text-gray-700">
+                      <span className="text-lg font-semibold text-gray-900">
+                        {formatNumber(Math.round(creditsBalance))}
+                      </span>
+                      {` / ${formatNumber(creditsMonthly)} crédits IA`}
+                    </p>
+                    {credits.reset_at && (
+                      <p className="text-xs text-gray-500">
+                        Renouvellement le {formatDate(credits.reset_at)}
+                      </p>
+                    )}
+                  </div>
+                  <div className="h-2.5 overflow-hidden rounded-full bg-gray-100">
+                    <div
+                      className={`h-full rounded-full transition-all ${creditsBarClass}`}
+                      style={{ width: `${creditsPct}%` }}
+                    />
+                  </div>
+                  {creditsPct <= 10 && (
+                    <p className="mt-2 text-xs text-red-700">
+                      Crédits presque épuisés — passez à une offre supérieure pour continuer sans
+                      interruption.
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-gray-500">
+                  Les crédits IA ne sont pas encore activés sur cet environnement.
+                </p>
+              )}
+
+              {payments.length > 0 && (
+                <div className="mt-4 border-t border-gray-100 pt-4">
+                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                    Paiements
+                  </h3>
+                  <ul className="divide-y divide-gray-100">
+                    {payments.slice(0, 5).map((p) => {
+                      const status = PAYMENT_STATUS_LABELS[p.status] ?? PAYMENT_STATUS_LABELS.pending;
+                      return (
+                        <li key={p.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                          <div className="min-w-0">
+                            <p className="truncate text-gray-700">
+                              {TIER_LABELS[p.tier_target] ?? p.tier_target} —{" "}
+                              {formatNumber(p.amount_xof)} FCFA
+                            </p>
+                            <p className="text-xs text-gray-400">{formatDate(p.created_at)}</p>
+                          </div>
+                          <span
+                            className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${status.className}`}
+                          >
+                            {status.label}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+            </section>
 
             {/* Today's usage */}
             <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-panel sm:p-6">

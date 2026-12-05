@@ -1116,9 +1116,15 @@ export default function ChatWindow({
                           <div className="text-sm">
                             <p className="mb-1 flex items-center gap-2 font-semibold text-warn-text">
                               <AlertTriangle className="h-4 w-4" />
-                              Quota journalier atteint
+                              Quota atteint
                             </p>
                             <p className="text-warn-text">{msg.text}</p>
+                            <a
+                              href="/tarifs"
+                              className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-warn-border/60 bg-white/70 px-3 py-1.5 text-xs font-medium text-warn-text transition-colors hover:bg-white"
+                            >
+                              Découvrir les offres Pro et Cabinet
+                            </a>
                           </div>
                         ) : msg.response ? (
                           <div>

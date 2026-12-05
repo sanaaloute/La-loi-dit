@@ -226,6 +226,15 @@ export interface UsageDay {
   requests: number;
 }
 
+export interface CreditsState {
+  enabled: boolean;
+  /** Current AI-credit balance (null while the cycle is not opened). */
+  balance: number | null;
+  monthly_credits: number;
+  /** ISO date when the balance resets to the monthly allotment. */
+  reset_at: string;
+}
+
 export interface UsageResponse {
   tier: Tier;
   daily_budget: number; // backward-compatible alias of daily_token_budget
@@ -234,6 +243,7 @@ export interface UsageResponse {
   today: { tokens_in: number; tokens_out: number; requests: number };
   remaining_tokens: number;
   remaining_requests: number;
+  credits: CreditsState;
   history: UsageDay[]; // last 30 days, most recent first; zero-activity days omitted
 }
 
@@ -1432,6 +1442,126 @@ export async function analyzeFolder(
     token,
   );
 }
+
+// ---------------------------------------------------------------------------
+// Payments & subscriptions (backend/api/routers/payments.py)
+//
+// The clients only render what the backend serves: plans come from
+// GET /payments/plans, checkout is a redirect to the hosted Yengapay page
+// returned by POST /payments/intent, and the outcome is polled on
+// GET /payments/{id}/status.
+// ---------------------------------------------------------------------------
+
+export interface Plan {
+  tier: Tier;
+  label: string;
+  tagline: string;
+  price_xof: number;
+  currency: string;
+  period_days: number;
+  purchasable: boolean;
+  highlight: boolean;
+  monthly_credits: number;
+  daily_request_budget: number;
+  perks: string[];
+}
+
+export interface PlansResponse {
+  plans: Plan[];
+  payments_enabled: boolean;
+  currency: string;
+}
+
+export type PaymentStatus = "pending" | "paid" | "failed" | "cancelled";
+
+export interface PaymentRecord {
+  id: string;
+  reference: string;
+  tier_target: string;
+  amount_xof: number;
+  status: PaymentStatus;
+  checkout_url: string;
+  created_at: string;
+  paid_at: string;
+}
+
+export interface PaymentIntentResponse {
+  payment_id: string;
+  reference: string;
+  tier: string;
+  amount_xof: number;
+  checkout_url: string;
+}
+
+export interface PaymentStatusResponse {
+  payment_id: string;
+  reference: string;
+  status: PaymentStatus;
+  tier_target: string;
+  amount_xof: number;
+  paid_at: string;
+  /** Only re-exposed while the purchase is still payable. */
+  checkout_url: string;
+  /** The account's tier after any reconciliation done by this call. */
+  current_tier: Tier;
+}
+
+/** Public plan catalog for the pricing page (no auth required). */
+export async function listPlans(): Promise<PlansResponse> {
+  const res = await apiFetch("/payments/plans");
+  if (!res.ok) {
+    const detail = await safeDetail(res);
+    throw new ApiError(detail ?? `Échec du chargement des offres (${res.status})`, res.status);
+  }
+  return (await res.json()) as PlansResponse;
+}
+
+/** Create one purchase and its hosted Yengapay checkout URL. */
+export async function createPaymentIntent(
+  tier: string,
+  token?: string | null,
+): Promise<PaymentIntentResponse> {
+  const res = await apiFetch("/payments/intent", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    token,
+    body: JSON.stringify({ tier }),
+  });
+  if (!res.ok) {
+    const detail = await safeDetail(res);
+    throw new ApiError(detail ?? `Impossible d'initier le paiement (${res.status})`, res.status);
+  }
+  return (await res.json()) as PaymentIntentResponse;
+}
+
+/** The caller's purchase history, newest first. */
+export async function myPayments(token?: string | null): Promise<PaymentRecord[]> {
+  const res = await apiFetch("/payments/me", { token });
+  if (!res.ok) {
+    const detail = await safeDetail(res);
+    throw new ApiError(detail ?? `Échec du chargement des paiements (${res.status})`, res.status);
+  }
+  return ((await res.json()) as { payments: PaymentRecord[] }).payments;
+}
+
+/** One purchase's status (owner-scoped), reconciled live by the backend. */
+export async function paymentStatus(
+  paymentId: string,
+  token?: string | null,
+): Promise<PaymentStatusResponse> {
+  const res = await apiFetch(`/payments/${encodeURIComponent(paymentId)}/status`, { token });
+  if (!res.ok) {
+    const detail = await safeDetail(res);
+    throw new ApiError(detail ?? `Échec de la vérification du paiement (${res.status})`, res.status);
+  }
+  return (await res.json()) as PaymentStatusResponse;
+}
+
+/**
+ * localStorage key holding the payment id of an in-flight checkout, written
+ * before the redirect to Yengapay so the return page can pick the flow up.
+ */
+export const PENDING_PAYMENT_KEY = "yaw_pending_payment";
 
 // ---------------------------------------------------------------------------
 // Public answer sharing (backend/api/routers/share.py)

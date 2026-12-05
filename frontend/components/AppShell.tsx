@@ -8,6 +8,7 @@ import {
   Briefcase,
   Check,
   ChevronDown,
+  CreditCard,
   FolderOpen,
   Home,
   Landmark,
@@ -34,6 +35,7 @@ const NAV_ITEMS = [
   { href: "/dossiers", label: "Mes dossiers", icon: FolderOpen },
   { href: "/veille", label: "Veille juridique", icon: Bell },
   { href: "/explorer", label: "Sources officielles", icon: Landmark },
+  { href: "/tarifs", label: "Tarifs", icon: CreditCard },
   { href: "/compte", label: "Paramètres", icon: Settings },
 ];
 
