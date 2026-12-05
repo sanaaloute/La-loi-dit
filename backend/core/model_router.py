@@ -1,9 +1,11 @@
-"""Fixed Afrikia-model resolution and shared daily-budget enforcement.
+"""Fixed role-model resolution and shared daily-budget enforcement.
 
-The default request model is qwen2.5-7b. Structured graph roles are assigned
-by ``backend.core.model_roles``. Caller-supplied model IDs are ignored: there
-is no catalog selection, cheap-model routing, or external provider failover.
-Offline mock processes keep ``ctx.llm`` for deterministic tests.
+The request synthesis model and the structured graph roles are assigned from
+``core.llm.role_model_configs(settings)`` — built-in Afrikia constants in
+development, per-role settings overrides (OpenRouter ids) in production.
+Caller-supplied model IDs are ignored: there is no catalog selection,
+cheap-model routing, or external provider failover. Offline mock processes
+keep ``ctx.llm`` for deterministic tests.
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ from typing import Any, Optional
 from backend.core import catalog
 from backend.core.config import Settings
 from backend.core.exceptions import QuotaExceededError
-from backend.core.llm import SYNTHESIS_MODEL, LLMClient
+from backend.core.llm import LLMClient, role_model_configs
 
 DEFAULT_TIER = "gratuit"
 
@@ -24,10 +26,12 @@ def resolve_model_entry(
     requested_model: Optional[str] = None,
     query: Optional[str] = None,
 ) -> Optional[catalog.ModelEntry]:
-    """Return the fixed synthesis model; legacy selection inputs are inert."""
+    """Return the configured synthesis model; legacy selection inputs are inert."""
     _ = (user, requested_model, query)
     settings: Settings = ctx.settings
-    return catalog.find_model(None, f"afrikia/{SYNTHESIS_MODEL}", settings=settings)
+    provider = (settings.llm_provider or "").strip().lower()
+    model = role_model_configs(settings)["synthesis"]["model"]
+    return catalog.find_model(None, f"{provider}/{model}", settings=settings)
 
 
 def resolve_llm(
@@ -36,14 +40,20 @@ def resolve_llm(
     requested_model: Optional[str] = None,
     query: Optional[str] = None,
 ) -> LLMClient:
-    """Build the fixed synthesis client, or preserve the injected mock client."""
+    """Build the configured synthesis client, or preserve the injected mock client.
+
+    The fresh client shares ``ctx.llm``'s ``usage_totals`` dict so callers that
+    meter against ``ctx.llm`` (the dossier endpoints) still see every token.
+    """
     settings: Settings = ctx.settings
     if settings.llm_provider.lower() == "mock":
         return ctx.llm
-    entry = resolve_model_entry(ctx, user, requested_model, query=query)
-    if entry is None:
-        return ctx.llm
-    return LLMClient(settings, model=entry.id)
+    config = role_model_configs(settings)["synthesis"]
+    client = LLMClient(settings, model=config["model"], role_options=config)
+    base = getattr(ctx, "llm", None)
+    if base is not None and hasattr(base, "usage_totals"):
+        client.usage_totals = base.usage_totals
+    return client
 
 
 async def check_budget(user_store: Any, user: Any, settings: Settings) -> None:

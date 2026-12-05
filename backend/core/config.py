@@ -62,20 +62,30 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     audit_log_cap: int = 1000
 
-    # --- Afrikia chat and test-only mock --------------------------------------
-    # provider: afrikia | mock. Production role models are fixed in core.llm.
+    # --- chat providers (afrikia | openrouter) and test-only mock ------------
+    # provider: afrikia | openrouter | mock. Role models default to the
+    # constants in core.llm and can be overridden per role below.
     llm_provider: str = "mock"
     llm_api_key: str = ""
     llm_api_base: str = ""
     llm_temperature: float = 0.1
     llm_max_tokens: int = 4096
     llm_timeout_seconds: float = 180.0
+    # Per-role chat model overrides (empty = keep the core.llm constant for
+    # that role). Production uses them to point roles at OpenRouter models
+    # (e.g. LEGAL_AI_LLM_MODEL_SYNTHESIS=anthropic/claude-sonnet-4.5) while
+    # local development keeps the Afrikia constants.
+    llm_model_router: str = ""
+    llm_model_classification: str = ""
+    llm_model_planner: str = ""
+    llm_model_analysis: str = ""
+    llm_model_synthesis: str = ""
     # Bearer key for the private Afrikia provider. Set as plain AFRIKIA_API_KEY
     # (no LEGAL_AI_ prefix) in .env; chat and embeddings fall back to it when
     # the more specific keys above are empty.
     afrikia_api_key: str = Field(default="", validation_alias="AFRIKIA_API_KEY")
-    # Used only by embedding adapters that still support OpenRouter; chat never
-    # reads provider-specific credentials or falls back to an external model.
+    # Bearer key for OpenRouter. Used by chat when llm_provider="openrouter"
+    # and by embedding adapters whose model id carries the "openrouter/" prefix.
     openrouter_api_key: str = ""
     # Optional legacy JSON used only for per-tier rate-limit and daily-quota
     # overrides. Provider and model entries in this document are ignored.

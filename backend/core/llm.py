@@ -1,10 +1,10 @@
-"""Afrikia (OpenAI-compatible) and deterministic mock chat clients on LiteLLM.
+"""Afrikia / OpenRouter (OpenAI-compatible) and mock chat clients on LiteLLM.
 
-Production chat uses the private Afrikia LLM provider: an OpenAI-compatible
-chat-completions endpoint guarded by a bearer key (AFRIKIA_API_KEY). The mock
-provider stays available for offline tests and development. Embeddings and
-transcription use separate adapters; their configuration is intentionally
-outside this module.
+Production chat uses OpenRouter; local development defaults to the private
+Afrikia provider. Both are OpenAI-compatible chat-completions endpoints guarded
+by bearer keys. The mock provider stays available for offline tests and
+development. Embeddings and transcription use separate adapters; their
+configuration is intentionally outside this module.
 """
 
 from __future__ import annotations
@@ -27,14 +27,17 @@ litellm.drop_params = True
 
 # LiteLLM route per configured provider. Afrikia speaks the OpenAI
 # chat-completions protocol, so its models go through LiteLLM's openai route
-# against the Afrikia base URL.
+# against the Afrikia base URL. OpenRouter has a native LiteLLM route that
+# also accepts its vendor-prefixed model ids (``anthropic/...``, ``qwen/...``).
 PROVIDER_PREFIXES = {
     "afrikia": "openai/",
+    "openrouter": "openrouter/",
     "mock": "mock/",
 }
 
 PROVIDER_DEFAULT_API_BASES = {
     "afrikia": "https://afrikia.neobytech.net/v1",
+    "openrouter": "https://openrouter.ai/api/v1",
 }
 
 # Role-to-model assignments follow the client guide's role split (routing,
@@ -86,6 +89,28 @@ ROLE_MODEL_CONFIGS: dict[str, dict[str, Any]] = {
 }
 
 
+def role_model_configs(settings: Settings) -> dict[str, dict[str, Any]]:
+    """ROLE_MODEL_CONFIGS with per-role model overrides from settings applied.
+
+    The constants are the Afrikia development defaults; production points roles
+    at other models (e.g. OpenRouter ids) via the ``LEGAL_AI_LLM_MODEL_*`` env
+    vars. Only the model id is overridden — per-role token budgets,
+    temperatures and timeouts stay as defined above.
+    """
+    overrides = {
+        "router": settings.llm_model_router,
+        "classification": settings.llm_model_classification,
+        "planner": settings.llm_model_planner,
+        "analysis": settings.llm_model_analysis,
+        "synthesis": settings.llm_model_synthesis,
+    }
+    configs = {role: dict(config) for role, config in ROLE_MODEL_CONFIGS.items()}
+    for role, model in overrides.items():
+        if model and model.strip():
+            configs[role]["model"] = model.strip()
+    return configs
+
+
 def default_llm_api_base() -> str:
     """Public Afrikia endpoint, reachable from the host and from Docker."""
     return PROVIDER_DEFAULT_API_BASES["afrikia"]
@@ -120,6 +145,11 @@ class LLMClient:
                 self.api_key = settings.afrikia_api_key
             if not self.api_base:
                 self.api_base = default_llm_api_base()
+        elif self.provider == "openrouter":
+            if not self.api_key:
+                self.api_key = settings.openrouter_api_key
+            if not self.api_base:
+                self.api_base = PROVIDER_DEFAULT_API_BASES["openrouter"]
         self.role_options = dict(role_options or {})
         self.timeout_seconds = self.role_options.get("timeout_seconds", settings.llm_timeout_seconds)
         # Cumulative token metering across calls on this instance. Read as a
@@ -323,7 +353,9 @@ class LLMClient:
                 delta = getattr(choices[0], "delta", None)
                 if delta is None:
                     continue
-                reasoning = getattr(delta, "reasoning_content", None)
+                # Afrikia emits ``reasoning_content``; OpenRouter's
+                # thinking-capable models emit ``reasoning`` instead.
+                reasoning = getattr(delta, "reasoning_content", None) or getattr(delta, "reasoning", None)
                 if reasoning:
                     reasoning_parts.append(reasoning)
                     yield ("reasoning", reasoning)
@@ -701,8 +733,9 @@ class LLMClient:
 def get_llm(settings: Settings) -> LLMClient:
     if settings.llm_provider.lower() == "mock":
         return LLMClient(settings)
+    synthesis = role_model_configs(settings)["synthesis"]
     return LLMClient(
         settings,
-        model=SYNTHESIS_MODEL,
-        role_options=ROLE_MODEL_CONFIGS["synthesis"],
+        model=synthesis["model"],
+        role_options=synthesis,
     )

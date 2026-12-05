@@ -1,11 +1,12 @@
 """Deterministic per-node-role model resolution.
 
-Qwen 2.5 handles most structured roles (classification, planning, analysis,
-synthesis); gemma4-e4b handles query routing, where it out-scores Qwen on the
-production benchmark. There is no request or
-environment override: only the test-only mock provider bypasses this mapping.
-Role clients share the base client's ``usage_totals`` dict so API token
-metering covers every model call in the request.
+Role-to-model assignments come from ``core.llm.role_model_configs(settings)``:
+the built-in Afrikia constants by default, with optional per-role overrides
+from settings (``LEGAL_AI_LLM_MODEL_*``) for production providers such as
+OpenRouter. There is no request-level override: only the test-only mock
+provider bypasses this mapping. Role clients share the base client's
+``usage_totals`` dict so API token metering covers every model call in the
+request.
 """
 
 from __future__ import annotations
@@ -13,25 +14,24 @@ from __future__ import annotations
 import logging
 
 from backend.core.config import Settings
-from backend.core.llm import PROVIDER_PREFIXES, ROLE_MODEL_CONFIGS, LLMClient
+from backend.core.llm import PROVIDER_PREFIXES, LLMClient, role_model_configs
 
 logger = logging.getLogger(__name__)
 
-ROLE_MODELS = {role: config["model"] for role, config in ROLE_MODEL_CONFIGS.items()}
-
 
 def resolve_role_llm(role: str, base_llm: LLMClient, settings: Settings) -> LLMClient:
-    """Return the fixed Afrikia client for one graph role.
+    """Return the configured client for one graph role.
 
     Lightweight custom/mock wrappers without a concrete model identity pass
-    through unchanged; fully specified clients always get the fixed role model.
+    through unchanged; fully specified clients always get the role model.
     """
     provider = getattr(base_llm, "provider", "mock")
     base_model = getattr(base_llm, "model", "")
     if provider == "mock" or not base_model:
         return base_llm
 
-    config = ROLE_MODEL_CONFIGS.get(role, ROLE_MODEL_CONFIGS["synthesis"])
+    configs = role_model_configs(settings)
+    config = configs.get(role, configs["synthesis"])
     model = config["model"]
     prefixed = f"{PROVIDER_PREFIXES.get(provider, provider + '/')}{model}"
     if base_model == prefixed and getattr(base_llm, "role_options", {}) == config:

@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from backend.core.config import Settings
-from backend.core.llm import CLASSIFICATION_MODEL, ROLE_MODEL_CONFIGS
+from backend.core.llm import role_model_configs
 from backend.core.prompts import PROMPTS
 from backend.retrieval.bm25 import corpus_generation
 
@@ -80,10 +80,11 @@ def cache_identity(
     user_id: Optional[str] = None,
 ) -> str:
     """Fingerprint every request input that can change a cached legal answer."""
+    role_configs = role_model_configs(settings)
     payload = {
         "model_id": model_id,
-        "classification_model": CLASSIFICATION_MODEL,
-        "role_model_configs": ROLE_MODEL_CONFIGS,
+        "classification_model": role_configs["classification"]["model"],
+        "role_model_configs": role_configs,
         "embedding_model": settings.embedding_model,
         "embedding_dimension": settings.embedding_dimension,
         "language": language or "",

@@ -1,8 +1,11 @@
-"""Fixed Afrikia-model descriptors and shared daily usage budgets.
+"""Configured role-model descriptors and shared daily usage budgets.
 
-Users cannot select models or replace this catalog at runtime. Legacy tier
-names remain only for old tokens and database rows; daily quotas and anti-abuse
-rate limits continue to apply to every account.
+Users cannot select models or replace this catalog at runtime. The exposed
+provider/models reflect ``settings.llm_provider`` and the per-role models from
+``core.llm.role_model_configs`` (Afrikia constants in development, OpenRouter
+ids in production). Legacy tier names remain only for old tokens and database
+rows; daily quotas and anti-abuse rate limits continue to apply to every
+account.
 """
 
 from __future__ import annotations
@@ -15,7 +18,7 @@ from typing import Any, Optional
 from pydantic import BaseModel
 
 from backend.core.config import Settings, get_settings
-from backend.core.llm import CLASSIFICATION_MODEL, PLANNER_MODEL, SYNTHESIS_MODEL
+from backend.core.llm import CLASSIFICATION_MODEL, role_model_configs
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +42,26 @@ _ALL_MODELS: list[dict[str, str]] = [
         "label": "Afrikia role model",
     },
 ]
+
+
+def _configured_providers_models(settings: Settings) -> tuple[list[str], list[dict[str, str]]]:
+    """Providers/models exposed for read-only status, derived from settings.
+
+    The mock provider reports the Afrikia constants (its historical display)
+    since there is no real model identity offline.
+    """
+    provider = (settings.llm_provider or "").strip().lower()
+    if provider in ("", "mock"):
+        return _ALL_PROVIDERS, _ALL_MODELS
+    configs = role_model_configs(settings)
+    models: dict[str, dict[str, str]] = {}
+    for role in ("synthesis", "analysis", "router", "classification", "planner"):
+        model = configs[role]["model"]
+        models.setdefault(
+            f"{provider}/{model}",
+            {"id": f"{provider}/{model}", "provider": provider, "label": f"{provider} role model"},
+        )
+    return [provider], list(models.values())
 
 _SHARED_CONFIG: dict[str, Any] = {
     "providers": _ALL_PROVIDERS,
@@ -74,21 +97,26 @@ TIER_CATALOG: dict[str, dict[str, Any]] = {
 
 
 def _catalog(settings: Optional[Settings] = None) -> dict[str, dict[str, Any]]:
-    """Return fixed providers/models with optional rate-limit overrides only."""
+    """Return configured providers/models with optional rate-limit overrides only."""
     settings = settings or get_settings()
+    providers, models = _configured_providers_models(settings)
+    base: dict[str, dict[str, Any]] = {
+        tier: {**cfg, "providers": providers, "models": models}
+        for tier, cfg in TIER_CATALOG.items()
+    }
     raw = settings.tier_catalog_json
     if not raw:
-        return TIER_CATALOG
+        return base
     try:
         parsed = json.loads(raw)
     except ValueError:
         parsed = None
     if not isinstance(parsed, dict):
         logger.warning("invalid LEGAL_AI_TIER_CATALOG_JSON; using built-in rate limits")
-        return TIER_CATALOG
+        return base
 
     catalog: dict[str, dict[str, Any]] = {}
-    for tier, cfg in TIER_CATALOG.items():
+    for tier, cfg in base.items():
         override = parsed.get(tier, {})
         catalog[tier] = dict(cfg)
         if not isinstance(override, dict):
