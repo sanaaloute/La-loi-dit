@@ -80,6 +80,12 @@ class Settings(BaseSettings):
     llm_model_planner: str = ""
     llm_model_analysis: str = ""
     llm_model_synthesis: str = ""
+    # Optional JSON remapping the per-tier role models of core.llm.TIER_ROLE_MODELS,
+    # e.g. {"cabinet": {"synthesis": "anthropic/claude-opus-4.5"}}.
+    llm_tier_models_json: str = ""
+    # AI-credit enforcement: None = automatic (on for the OpenRouter provider,
+    # off elsewhere); true/false forces the behaviour explicitly.
+    credits_enabled: Optional[bool] = None
     # Bearer key for the private Afrikia provider. Set as plain AFRIKIA_API_KEY
     # (no LEGAL_AI_ prefix) in .env; chat and embeddings fall back to it when
     # the more specific keys above are empty.

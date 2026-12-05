@@ -41,8 +41,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Resp
 from pydantic import BaseModel, Field
 
 from backend.api.deps import get_ctx, get_graph, require_user
+from backend.core import pricing
 from backend.core.context import AppContext
-from backend.core.llm import LLMClient
 from backend.core.model_router import check_budget, resolve_llm
 from backend.security.jwt import TokenPayload
 
@@ -234,18 +234,29 @@ def _dossier_text(ctx: AppContext, user_id: str, dossier_id: str) -> str:
 
 
 async def _record_metering(
-    ctx: AppContext, user: TokenPayload, before: dict[str, int], *, query: str, answer: str, source: str
+    ctx: AppContext,
+    user: TokenPayload,
+    before: dict[str, int],
+    *,
+    query: str,
+    answer: str,
+    source: str,
+    by_model_before: Optional[dict[str, dict[str, int]]] = None,
 ) -> None:
-    """Record this request's token usage; never breaks the answer path."""
+    """Record this request's token usage and credits; never breaks the answer path."""
     if ctx.user_store is None:
         return
-    tokens_in = ctx.llm.usage_totals["tokens_in"] - before.get("tokens_in", 0)
-    tokens_out = ctx.llm.usage_totals["tokens_out"] - before.get("tokens_out", 0)
-    if tokens_in <= 0 and tokens_out <= 0:
-        tokens_in = LLMClient._estimate_tokens(query)
-        tokens_out = LLMClient._estimate_tokens(answer)
+    await pricing.meter_request(
+        ctx.user_store,
+        user,
+        ctx.llm,
+        before,
+        by_model_before,
+        settings=ctx.settings,
+        query=query,
+        answer=answer,
+    )
     try:
-        await ctx.user_store.record_usage(user.user_id, tokens_in, tokens_out)
         await ctx.user_store.record_prompt(user.user_id, query, source=source, session_id="")
     except Exception:
         pass  # metering must never break the answer path
@@ -409,12 +420,14 @@ async def analyze_folder(
     folder, docs, texts = await _ready_folder_docs(ctx, user, folder_id)
 
     usage_before = dict(ctx.llm.usage_totals)
+    by_model_before = pricing.snapshot_usage_by_model(ctx.llm)
     if payload.mode == "documents":
         out = await _answer_from_documents(ctx, user, folder, docs, texts, payload.question)
     else:
         out = await _answer_case(ctx, get_graph(request), user, folder, docs, texts, payload.question)
     await _record_metering(
-        ctx, user, usage_before, query=payload.question, answer=out.answer, source="dossier_folder_analyze"
+        ctx, user, usage_before, query=payload.question, answer=out.answer, source="dossier_folder_analyze",
+        by_model_before=by_model_before,
     )
     return out
 
@@ -470,12 +483,14 @@ async def _run_folder_analysis_job(
     """Background body of the folder analysis job; ends in the shared cache."""
     try:
         usage_before = dict(ctx.llm.usage_totals)
+        by_model_before = pricing.snapshot_usage_by_model(ctx.llm)
         if payload.mode == "documents":
             out = await _answer_from_documents(ctx, user, folder, docs, texts, payload.question)
         else:
             out = await _answer_case(ctx, graph, user, folder, docs, texts, payload.question)
         await _record_metering(
-            ctx, user, usage_before, query=payload.question, answer=out.answer, source="dossier_folder_analyze"
+            ctx, user, usage_before, query=payload.question, answer=out.answer, source="dossier_folder_analyze",
+            by_model_before=by_model_before,
         )
         result: dict[str, Any] = {
             "status": "done",
@@ -804,6 +819,7 @@ async def _analyze_dossier(
     )
 
     usage_before = dict(ctx.llm.usage_totals)
+    by_model_before = pricing.snapshot_usage_by_model(ctx.llm)
     llm = resolve_llm(ctx, user, None, query=question)
     answer = (
         await llm.complete(
@@ -814,7 +830,8 @@ async def _analyze_dossier(
         raise HTTPException(status_code=502, detail="Le modèle n'a renvoyé aucune réponse.")
 
     await _record_metering(
-        ctx, user, usage_before, query=question, answer=answer, source="dossier_analyze"
+        ctx, user, usage_before, query=question, answer=answer, source="dossier_analyze",
+        by_model_before=by_model_before,
     )
     return AnalyzeOut(answer=answer, truncated=truncated, chars_used=len(excerpt))
 

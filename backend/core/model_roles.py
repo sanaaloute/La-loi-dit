@@ -30,7 +30,7 @@ def resolve_role_llm(role: str, base_llm: LLMClient, settings: Settings) -> LLMC
     if provider == "mock" or not base_model:
         return base_llm
 
-    configs = role_model_configs(settings)
+    configs = role_model_configs(settings, getattr(base_llm, "user_tier", None))
     config = configs.get(role, configs["synthesis"])
     model = config["model"]
     prefixed = f"{PROVIDER_PREFIXES.get(provider, provider + '/')}{model}"

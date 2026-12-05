@@ -89,13 +89,37 @@ ROLE_MODEL_CONFIGS: dict[str, dict[str, Any]] = {
 }
 
 
-def role_model_configs(settings: Settings) -> dict[str, dict[str, Any]]:
-    """ROLE_MODEL_CONFIGS with per-role model overrides from settings applied.
+# Per-tier role models on multi-model providers (OpenRouter): one cheap,
+# strong model for every role on Gratuit/Pro; frontier synthesis stays the
+# Cabinet privilege. These deltas apply AFTER the global env overrides, so
+# Cabinet keeps its model even when LEGAL_AI_LLM_MODEL_SYNTHESIS is set.
+_TIER_DEEPSEEK = {
+    "router": "deepseek/deepseek-chat-v3.1",
+    "classification": "deepseek/deepseek-chat-v3.1",
+    "planner": "deepseek/deepseek-chat-v3.1",
+    "analysis": "deepseek/deepseek-chat-v3.1",
+    "synthesis": "deepseek/deepseek-chat-v3.1",
+}
+TIER_ROLE_MODELS: dict[str, dict[str, dict[str, str]]] = {
+    "openrouter": {
+        "gratuit": dict(_TIER_DEEPSEEK),
+        "pro": dict(_TIER_DEEPSEEK),
+        "cabinet": {**_TIER_DEEPSEEK, "synthesis": "anthropic/claude-sonnet-4.5"},
+    },
+}
 
-    The constants are the Afrikia development defaults; production points roles
-    at other models (e.g. OpenRouter ids) via the ``LEGAL_AI_LLM_MODEL_*`` env
-    vars. Only the model id is overridden — per-role token budgets,
-    temperatures and timeouts stay as defined above.
+
+def role_model_configs(settings: Settings, tier: Optional[str] = None) -> dict[str, dict[str, Any]]:
+    """ROLE_MODEL_CONFIGS with model overrides applied, in precedence order:
+
+    1. the built-in constants (Afrikia development defaults);
+    2. the global ``LEGAL_AI_LLM_MODEL_*`` env overrides (the default lineup);
+    3. the per-tier deltas of ``TIER_ROLE_MODELS`` (frontier synthesis stays a
+       Cabinet privilege even when an env override sets a global synthesis);
+    4. the operator's ``LEGAL_AI_LLM_TIER_MODELS_JSON`` tier remap.
+
+    Only the model id is overridden — per-role token budgets, temperatures and
+    timeouts stay as defined above.
     """
     overrides = {
         "router": settings.llm_model_router,
@@ -108,6 +132,21 @@ def role_model_configs(settings: Settings) -> dict[str, dict[str, Any]]:
     for role, model in overrides.items():
         if model and model.strip():
             configs[role]["model"] = model.strip()
+    tier_key = (tier or "").strip().lower()
+    if tier_key:
+        provider = (settings.llm_provider or "").strip().lower()
+        tier_models = dict(TIER_ROLE_MODELS.get(provider, {}).get(tier_key, {}))
+        raw_remap = settings.llm_tier_models_json
+        if raw_remap:
+            try:
+                remap = json.loads(raw_remap).get(tier_key, {})
+            except ValueError:
+                remap = {}
+            if isinstance(remap, dict):
+                tier_models.update(remap)
+        for role, model in tier_models.items():
+            if model and str(model).strip() and role in configs:
+                configs[role]["model"] = str(model).strip()
     return configs
 
 
@@ -155,6 +194,12 @@ class LLMClient:
         # Cumulative token metering across calls on this instance. Read as a
         # delta around one request when the client is shared (mock mode).
         self.usage_totals: dict[str, int] = {"tokens_in": 0, "tokens_out": 0}
+        # Same metering split by routed model id (role clients share this dict
+        # like usage_totals): AI credits are priced per model.
+        self.usage_by_model: dict[str, dict[str, int]] = {}
+        # Subscription tier this client serves; set by model_router.resolve_llm
+        # and read by model_roles for per-tier role models.
+        self.user_tier: Optional[str] = None
 
     # ------------------------------------------------------------------
     @staticmethod
@@ -178,8 +223,13 @@ class LLMClient:
             self.usage_totals["tokens_in"] += tokens_in
             self.usage_totals["tokens_out"] += tokens_out
         else:
-            self.usage_totals["tokens_in"] += self._estimate_tokens(system) + self._estimate_tokens(user)
-            self.usage_totals["tokens_out"] += self._estimate_tokens(completion)
+            tokens_in = self._estimate_tokens(system) + self._estimate_tokens(user)
+            tokens_out = self._estimate_tokens(completion)
+            self.usage_totals["tokens_in"] += tokens_in
+            self.usage_totals["tokens_out"] += tokens_out
+        bucket = self.usage_by_model.setdefault(self.model, {"tokens_in": 0, "tokens_out": 0})
+        bucket["tokens_in"] += tokens_in
+        bucket["tokens_out"] += tokens_out
 
     def _generation_kwargs(
         self,

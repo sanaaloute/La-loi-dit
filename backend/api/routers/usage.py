@@ -1,4 +1,4 @@
-"""Usage router: per-user consumption against the shared daily budgets."""
+"""Usage router: per-user consumption against budgets and AI credits."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 
 from backend.api.deps import get_ctx, require_user
-from backend.core import catalog
+from backend.core import catalog, pricing
 from backend.security.jwt import TokenPayload
 
 router = APIRouter(prefix="/usage", tags=["usage"])
@@ -21,10 +21,10 @@ async def usage_me(
     request: Request,
     user: TokenPayload = Depends(require_user),
 ) -> dict[str, Any]:
-    """Return today's usage, both remaining budgets, and 30-day history."""
+    """Return today's usage, budgets, AI-credit state, and 30-day history."""
     ctx = get_ctx(request)
     tier = user.tier or "gratuit"
-    config = catalog.get_tier(None, settings=ctx.settings)
+    config = catalog.get_tier(tier, settings=ctx.settings)
     token_budget = config.get("daily_token_budget", 0)
     request_budget = config.get("daily_request_budget", 0)
 
@@ -37,6 +37,25 @@ async def usage_me(
     if history and history[0].get("day") == today_iso:
         today = {k: history[0][k] for k in _EMPTY_TODAY}
 
+    credits: dict[str, Any] = {
+        "enabled": pricing.credits_enabled(ctx.settings),
+        "balance": None,
+        "monthly_credits": config.get("monthly_credits", 0),
+        "reset_at": "",
+    }
+    if credits["enabled"] and user.user_id and ctx.user_store is not None:
+        try:
+            state = await ctx.user_store.get_credit_state(user.user_id)
+        except Exception:
+            state = None
+        if state is not None:
+            credits.update(
+                balance=state.get("balance"),
+                monthly_credits=state.get("monthly_credits", credits["monthly_credits"]),
+                reset_at=state.get("reset_at", ""),
+            )
+            tier = state.get("tier", tier)
+
     tokens_used = today["tokens_in"] + today["tokens_out"]
     return {
         "tier": tier,
@@ -46,5 +65,6 @@ async def usage_me(
         "today": today,
         "remaining_tokens": max(0, token_budget - tokens_used),
         "remaining_requests": max(0, request_budget - today["requests"]),
+        "credits": credits,
         "history": history,
     }

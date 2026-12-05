@@ -9,8 +9,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from backend.api.deps import get_ctx, require_user
+from backend.core import pricing
 from backend.core.model_router import check_budget, resolve_llm
-from backend.core.llm import LLMClient
 from backend.drafting import service as drafting_service
 from backend.drafting.templates import get_template, list_templates
 from backend.security.jwt import TokenPayload
@@ -70,21 +70,22 @@ async def create_draft(
     await check_budget(ctx.user_store, user, ctx.settings)
     llm = resolve_llm(ctx, user, payload.model)
     usage_before = dict(llm.usage_totals)
+    by_model_before = pricing.snapshot_usage_by_model(llm)
     started = time.perf_counter()
     result = await drafting_service.generate_draft(
         ctx, template, payload.fields, payload.instructions, llm
     )
     if user.user_id and ctx.user_store is not None:
-        tokens_in = llm.usage_totals["tokens_in"] - usage_before["tokens_in"]
-        tokens_out = llm.usage_totals["tokens_out"] - usage_before["tokens_out"]
-        if tokens_in <= 0 and tokens_out <= 0:
-            # Offline/mock: the enrichment pass is skipped; estimate instead.
-            tokens_in = LLMClient._estimate_tokens(payload.instructions + str(payload.fields))
-            tokens_out = LLMClient._estimate_tokens(result.draft_markdown)
-        try:
-            await ctx.user_store.record_usage(user.user_id, tokens_in, tokens_out)
-        except Exception:
-            pass  # metering must never break drafting
+        await pricing.meter_request(
+            ctx.user_store,
+            user,
+            llm,
+            usage_before,
+            by_model_before,
+            settings=ctx.settings,
+            query=payload.instructions + str(payload.fields),
+            answer=result.draft_markdown,
+        )
     return DraftResponse(
         title=result.title,
         template_id=result.template_id,

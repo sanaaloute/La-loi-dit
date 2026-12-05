@@ -67,8 +67,15 @@ _SHARED_CONFIG: dict[str, Any] = {
     "providers": _ALL_PROVIDERS,
     "models": _ALL_MODELS,
     "features": {"export": ["md", "pdf", "word", "csv"], "drafting": True, "priority": True},
-    "daily_token_budget": 5_000_000,
-    "daily_request_budget": 30,
+}
+# Per-tier budgets. ``monthly_credits`` is the AI-credit allotment for one
+# 30-day cycle (1 credit = $0.01 of model list-price cost, see core.pricing);
+# allotments are sized for a ≥30% margin on the subscription price. The daily
+# token ceiling stays a shared anti-abuse backstop — credits are the real cap.
+_TIER_BUDGETS: dict[str, dict[str, int]] = {
+    "gratuit": {"daily_token_budget": 5_000_000, "daily_request_budget": 30, "monthly_credits": 60},
+    "pro": {"daily_token_budget": 5_000_000, "daily_request_budget": 200, "monthly_credits": 500},
+    "cabinet": {"daily_token_budget": 5_000_000, "daily_request_budget": 1000, "monthly_credits": 1500},
 }
 _RATE_LIMITS: dict[str, dict[str, int]] = {
     "gratuit": {"rate_limit_per_minute": 120, "rate_limit_per_second": 3},
@@ -76,7 +83,7 @@ _RATE_LIMITS: dict[str, dict[str, int]] = {
     "cabinet": {"rate_limit_per_minute": 600, "rate_limit_per_second": 10},
 }
 _TIER_CONFIG: dict[str, dict[str, Any]] = {
-    tier: {**_SHARED_CONFIG, **_RATE_LIMITS[tier]} for tier in TIER_ORDER
+    tier: {**_SHARED_CONFIG, **_TIER_BUDGETS[tier], **_RATE_LIMITS[tier]} for tier in TIER_ORDER
 }
 
 _DEV_RATE_LIMIT_PER_MINUTE = 10_000
@@ -89,6 +96,7 @@ TIER_CATALOG: dict[str, dict[str, Any]] = {
         "features": cfg["features"],
         "daily_token_budget": cfg["daily_token_budget"],
         "daily_request_budget": cfg["daily_request_budget"],
+        "monthly_credits": cfg["monthly_credits"],
         "rate_limit_per_minute": _DEV_RATE_LIMIT_PER_MINUTE,
         "rate_limit_per_second": _DEV_RATE_LIMIT_PER_SECOND,
     }
@@ -125,7 +133,7 @@ def _catalog(settings: Optional[Settings] = None) -> dict[str, dict[str, Any]]:
             value = override.get(field)
             if isinstance(value, int) and value > 0:
                 catalog[tier][field] = value
-        for field in ("daily_token_budget", "daily_request_budget"):
+        for field in ("daily_token_budget", "daily_request_budget", "monthly_credits"):
             value = override.get(field)
             if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
                 catalog[tier][field] = value
@@ -214,19 +222,15 @@ def effective_daily_budgets(*, settings: Optional[Settings] = None) -> dict[str,
 
 
 def get_tier(tier: Optional[str], *, settings: Optional[Settings] = None) -> dict[str, Any]:
-    """Return shared entitlements/budgets plus legacy anti-abuse rate limits.
+    """Return the tier's entitlements: features, models, budgets and credits.
 
-    Only the rate-limit fields vary by legacy tier. Features, providers,
-    models, and daily budgets always come from the shared default config.
+    Budgets (daily requests, monthly AI credits) and anti-abuse rate limits
+    vary by tier; unknown tiers fall back to ``gratuit``. Admin daily-budget
+    overrides still apply on top.
     """
     catalog = _catalog(settings)
-    shared = catalog.get(DEFAULT_TIER, {})
-    legacy = catalog.get(tier if tier in TIER_ORDER else DEFAULT_TIER, shared)
-    cfg = {
-        **shared,
-        "rate_limit_per_minute": legacy.get("rate_limit_per_minute"),
-        "rate_limit_per_second": legacy.get("rate_limit_per_second"),
-    }
+    key = tier if tier in TIER_ORDER else DEFAULT_TIER
+    cfg = dict(catalog.get(key) or catalog.get(DEFAULT_TIER, {}))
     if _budget_overrides:
         cfg = {**cfg, **_budget_overrides}
     return cfg

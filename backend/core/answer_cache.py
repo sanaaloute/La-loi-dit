@@ -78,9 +78,14 @@ def cache_identity(
     language: Optional[str] = None,
     scenario_date: Any = None,
     user_id: Optional[str] = None,
+    tier: Optional[str] = None,
 ) -> str:
-    """Fingerprint every request input that can change a cached legal answer."""
-    role_configs = role_model_configs(settings)
+    """Fingerprint every request input that can change a cached legal answer.
+
+    ``tier`` selects the per-tier role models: a Cabinet (frontier synthesis)
+    answer must never be served to a Gratuit/Pro user from the cache.
+    """
+    role_configs = role_model_configs(settings, tier)
     payload = {
         "model_id": model_id,
         "classification_model": role_configs["classification"]["model"],

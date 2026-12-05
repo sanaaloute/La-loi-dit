@@ -40,8 +40,8 @@ from backend.agents.response_generator import response_generator_node
 from backend.api.deps import get_ctx, get_graph, require_user
 from backend.core.answer_cache import AnswerCache, cache_identity, is_cacheable
 from backend.core.config import Settings
+from backend.core import pricing
 from backend.core.model_router import check_budget, resolve_llm, resolve_model_entry
-from backend.core.llm import LLMClient
 from backend.core.models import ChatMessage, ChatRequest, ChatResponse, FinalAnswer, Role, parse_answer_json
 from backend.core.state import GraphState
 from backend.observability import metrics
@@ -417,6 +417,7 @@ async def _direct_fast_path(
     user: TokenPayload,
     *,
     usage_before: Optional[dict[str, int]] = None,
+    by_model_before: Optional[dict[str, dict[str, int]]] = None,
     answer_cache: Optional[AnswerCache] = None,
     model_id: str = "",
 ) -> Optional[ChatResponse]:
@@ -459,18 +460,19 @@ async def _direct_fast_path(
         except Exception:
             pass
 
-    # Meter token usage for DB-backed users.
+    # Meter token usage and AI credits for DB-backed users.
     llm = state.get("llm") or getattr(ctx, "llm", None)
     if user.user_id and ctx.user_store is not None and usage_before is not None and llm is not None:
-        tokens_in = llm.usage_totals["tokens_in"] - usage_before.get("tokens_in", 0)
-        tokens_out = llm.usage_totals["tokens_out"] - usage_before.get("tokens_out", 0)
-        if tokens_in <= 0 and tokens_out <= 0:
-            tokens_in = LLMClient._estimate_tokens(payload.query)
-            tokens_out = LLMClient._estimate_tokens(answer.answer)
-        try:
-            await ctx.user_store.record_usage(user.user_id, tokens_in, tokens_out)
-        except Exception:
-            pass
+        await pricing.meter_request(
+            ctx.user_store,
+            user,
+            llm,
+            usage_before,
+            by_model_before,
+            settings=ctx.settings,
+            query=payload.query,
+            answer=answer.answer,
+        )
 
     response = ChatResponse(
         session_id=state.get("session_id", ""),
@@ -509,26 +511,19 @@ async def _meter(
     *,
     query: str = "",
     answer: str = "",
+    by_model_before: Optional[dict[str, dict[str, int]]] = None,
 ) -> None:
-    """Record this request's token usage for authenticated DB users.
-
-    Primary source: the delta of the per-request client's cumulative
-    usage_totals (it can be shared across requests in mock offline mode).
-    Fallback: the offline mock pipeline short-circuits the LLM entirely, so
-    when no call was metered we estimate from the query and the answer with
-    the same chars/4 heuristic — offline usage stays realistically metered.
-    """
-    if not getattr(user, "user_id", None) or ctx.user_store is None or llm is None:
-        return
-    tokens_in = llm.usage_totals["tokens_in"] - before.get("tokens_in", 0)
-    tokens_out = llm.usage_totals["tokens_out"] - before.get("tokens_out", 0)
-    if tokens_in <= 0 and tokens_out <= 0:
-        tokens_in = LLMClient._estimate_tokens(query)
-        tokens_out = LLMClient._estimate_tokens(answer)
-    try:
-        await ctx.user_store.record_usage(user.user_id, tokens_in, tokens_out)
-    except Exception:
-        pass  # metering must never break the answer path
+    """Record this request's token usage and AI credits (see pricing.meter_request)."""
+    await pricing.meter_request(
+        ctx.user_store,
+        user,
+        llm,
+        before,
+        by_model_before,
+        settings=ctx.settings,
+        query=query,
+        answer=answer,
+    )
 
 
 def _enforce_word_limit(query: str, settings: Settings) -> None:
@@ -569,6 +564,7 @@ async def chat(
         language=payload.language,
         scenario_date=payload.scenario_date,
         user_id=_state_user_id(payload, user),
+        tier=user.tier,
     )
 
     # Answer cache: an explicit session_id means mid-conversation context,
@@ -582,6 +578,7 @@ async def chat(
             return _cached_response(cached, state)
 
     usage_before = dict(llm.usage_totals)
+    by_model_before = pricing.snapshot_usage_by_model(llm)
     metrics.chat_requests_total.inc()
     if ctx.user_store is not None:
         await ctx.user_store.record_prompt(
@@ -605,6 +602,7 @@ async def chat(
                 payload,
                 user,
                 usage_before=usage_before,
+                by_model_before=by_model_before,
                 answer_cache=answer_cache if use_cache else None,
                 model_id=model_id,
             )
@@ -681,7 +679,10 @@ async def chat(
                 cache_payload["trace"] = []
                 await answer_cache.set(payload.query, model_id, cache_payload)
             update_trace_output(trace, _trace_output_from_response(response), settings=settings)
-    await _meter(ctx, user, llm, usage_before, query=payload.query, answer=response.answer.answer)
+    await _meter(
+        ctx, user, llm, usage_before, query=payload.query, answer=response.answer.answer,
+        by_model_before=by_model_before,
+    )
     if not has_role(user.role, Role.ADMIN):
         # Internal chain-of-thought is exposed to administrators only (spec §48).
         response.trace = []
@@ -845,6 +846,7 @@ async def _stream_events(
     user_store: Any = None,
     meter_user_id: Optional[str] = None,
     usage_before: Optional[dict[str, int]] = None,
+    by_model_before: Optional[dict[str, dict[str, int]]] = None,
     answer_cache: Optional[AnswerCache] = None,
     model_id: str = "",
     include_trace: bool = False,
@@ -888,6 +890,7 @@ async def _stream_events(
             payload,
             user,
             usage_before=usage_before,
+            by_model_before=by_model_before,
             answer_cache=answer_cache,
             model_id=model_id,
         )
@@ -1063,16 +1066,16 @@ async def _stream_events(
                 if user_store is not None and meter_user_id and usage_before is not None:
                     llm = state.get("llm")
                     if llm is not None:
-                        tokens_in = llm.usage_totals["tokens_in"] - usage_before.get("tokens_in", 0)
-                        tokens_out = llm.usage_totals["tokens_out"] - usage_before.get("tokens_out", 0)
-                        if tokens_in <= 0 and tokens_out <= 0:
-                            # Offline/mock: no LLM call happened; estimate instead.
-                            tokens_in = LLMClient._estimate_tokens(payload.query)
-                            tokens_out = LLMClient._estimate_tokens(response.answer.answer)
-                        try:
-                            await user_store.record_usage(meter_user_id, tokens_in, tokens_out)
-                        except Exception:
-                            pass
+                        await pricing.meter_request(
+                            user_store,
+                            user,
+                            llm,
+                            usage_before,
+                            by_model_before,
+                            settings=settings,
+                            query=payload.query,
+                            answer=response.answer.answer,
+                        )
                 if answer_cache is not None and is_cacheable(response.model_dump(mode="json"), settings):
                     # Cache without the internal trace (admin-only, spec §48).
                     cache_payload = response.model_dump(mode="json")
@@ -1159,6 +1162,7 @@ async def chat_stream(
         language=payload.language,
         scenario_date=payload.scenario_date,
         user_id=_state_user_id(payload, user),
+        tier=user.tier,
     )
 
     # Same cache rule as POST /chat: explicit session_id => mid-conversation,
@@ -1176,6 +1180,7 @@ async def chat_stream(
             )
 
     usage_before = dict(llm.usage_totals)
+    by_model_before = pricing.snapshot_usage_by_model(llm)
     if ctx.user_store is not None:
         asyncio.create_task(
             ctx.user_store.record_prompt(
@@ -1196,6 +1201,7 @@ async def chat_stream(
             user_store=ctx.user_store,
             meter_user_id=user.user_id,
             usage_before=usage_before,
+            by_model_before=by_model_before,
             answer_cache=answer_cache if use_cache else None,
             model_id=model_id,
             include_trace=include_trace,

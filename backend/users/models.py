@@ -29,6 +29,10 @@ users = Table(
     Column("is_active", Integer, default=1),
     Column("workspace_id", String(64), default=""),
     Column("created_at", String(64)),
+    # AI credits (core.pricing): NULL balance = cycle not yet opened.
+    Column("credits_balance", Float, nullable=True),
+    Column("credits_reset_at", String(64), default=""),
+    Column("tier_expires_at", String(64), default=""),
 )
 
 # create_all never ALTERs: bootstrap applies these idempotently (duplicate
@@ -88,6 +92,12 @@ USER_MIGRATIONS = [
     "created_at VARCHAR(64)"
     ")",
     "ALTER TABLE user_dossiers ADD COLUMN folder_id VARCHAR(64) DEFAULT ''",
+    # AI credits (core.pricing): NULL balance = not yet initialised — the first
+    # credit check assigns the tier allotment and opens its 30-day cycle.
+    "ALTER TABLE users ADD COLUMN credits_balance REAL",
+    "ALTER TABLE users ADD COLUMN credits_reset_at VARCHAR(64) DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN tier_expires_at VARCHAR(64) DEFAULT ''",
+    "ALTER TABLE usage ADD COLUMN credits REAL DEFAULT 0",
 ]
 
 workspaces = Table(
@@ -110,6 +120,7 @@ usage = Table(
     Column("tokens_in", Integer, default=0),
     Column("tokens_out", Integer, default=0),
     Column("requests", Integer, default=0),
+    Column("credits", Float, default=0.0),
 )
 
 # Key-value store for admin-adjustable settings (e.g. the "daily_budgets"

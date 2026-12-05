@@ -20,6 +20,7 @@ from typing import Any, Optional
 
 from pydantic import BaseModel
 
+from backend.core import catalog
 from backend.core.config import Settings
 from backend.core.exceptions import UserAlreadyExistsError
 from backend.core.models import Role
@@ -64,8 +65,12 @@ async def probe_database(settings: Settings, timeout: float = 3.0) -> bool:
         return False
 
 
+def _utcnow_dt() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 def _utcnow_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return _utcnow_dt().isoformat()
 
 
 def _dossier_row(r: Any) -> dict[str, Any]:
@@ -107,6 +112,10 @@ class UserRecord(BaseModel):
     is_active: bool = True
     workspace_id: str = ""
     created_at: str = ""
+    # AI credits (core.pricing); None = cycle not yet opened.
+    credits_balance: Optional[float] = None
+    credits_reset_at: str = ""
+    tier_expires_at: str = ""
 
 
 class UserPromptRecord(BaseModel):
@@ -238,6 +247,9 @@ class UserStore:
             is_active=bool(getattr(row, "is_active", True)),
             workspace_id=row.workspace_id or "",
             created_at=row.created_at or "",
+            credits_balance=getattr(row, "credits_balance", None),
+            credits_reset_at=getattr(row, "credits_reset_at", "") or "",
+            tier_expires_at=getattr(row, "tier_expires_at", "") or "",
         )
 
     async def _get_by_email(self, email: str) -> Optional[UserRecord]:
@@ -422,16 +434,90 @@ class UserStore:
         """True if at least one admin account exists."""
         return await self.count_admins() > 0
 
-    async def set_tier(self, user_id: str, tier: str) -> None:
-        """Update legacy tier metadata; this has no effect on user access."""
+    async def set_tier(self, user_id: str, tier: str, *, days: int = 30) -> None:
+        """Change a user's subscription tier and open a fresh credit cycle.
+
+        Used by admin grants and by the payment webhook: the new tier's
+        allotment is available immediately and the paid tier expires ``days``
+        from now (gratuit never expires).
+        """
         if not await self._ensure_db():
             return None
+        from datetime import timedelta
+
         from sqlalchemy import update
 
+        tier_value = (tier or "").strip().lower()
+        allotment = catalog.get_tier(tier_value, settings=self.settings).get("monthly_credits", 0)
+        expires = "" if tier_value == "gratuit" else (_utcnow_dt() + timedelta(days=days)).isoformat()
         t = TABLES["users"]
         async with self._session_factory() as session:
-            await session.execute(update(t).where(t.c.id == user_id).values(tier=tier))
+            await session.execute(
+                update(t)
+                .where(t.c.id == user_id)
+                .values(
+                    tier=tier_value,
+                    tier_expires_at=expires,
+                    credits_balance=float(allotment),
+                    credits_reset_at=(_utcnow_dt() + timedelta(days=30)).isoformat(),
+                )
+            )
             await session.commit()
+
+    async def get_credit_state(self, user_id: str) -> Optional[dict[str, Any]]:
+        """Credit balance/cycle for one user, lazily (re)initialised.
+
+        Opens the tier's 30-day cycle on first use, renews the allotment once
+        the cycle elapsed, and downgrades an expired paid tier to gratuit.
+        Returns None when the DB is down or the user is unknown — callers must
+        treat None as "do not enforce" so a metering outage never blocks the
+        answer path.
+        """
+        if not user_id or not await self._ensure_db():
+            return None
+        from datetime import timedelta
+
+        from sqlalchemy import select, update
+
+        t = TABLES["users"]
+        try:
+            async with self._session_factory() as session:
+                row = (await session.execute(select(t).where(t.c.id == user_id))).first()
+                if row is None:
+                    return None
+                now = _utcnow_dt()
+                now_iso = now.isoformat()
+                updates: dict[str, Any] = {}
+                tier = (row.tier or "gratuit").strip().lower()
+                expires = getattr(row, "tier_expires_at", "") or ""
+                if tier != "gratuit" and expires and expires <= now_iso:
+                    tier = "gratuit"
+                    updates["tier"] = "gratuit"
+                    updates["tier_expires_at"] = ""
+                allotment = float(
+                    catalog.get_tier(tier, settings=self.settings).get("monthly_credits", 0) or 0
+                )
+                balance = getattr(row, "credits_balance", None)
+                reset_at = getattr(row, "credits_reset_at", "") or ""
+                # A downgrade reopens the cycle at the gratuit allotment rather
+                # than keeping a paid-tier balance until the old reset date.
+                if "tier" in updates or balance is None or (reset_at and reset_at <= now_iso):
+                    balance = allotment
+                    reset_at = (now + timedelta(days=30)).isoformat()
+                    updates["credits_balance"] = balance
+                    updates["credits_reset_at"] = reset_at
+                if updates:
+                    await session.execute(update(t).where(t.c.id == user_id).values(**updates))
+                    await session.commit()
+                return {
+                    "balance": float(balance),
+                    "reset_at": reset_at,
+                    "tier": tier,
+                    "monthly_credits": allotment,
+                }
+        except Exception:
+            logger.warning("get_credit_state failed", exc_info=True)
+            return None
 
     async def set_role(self, user_id: str, role: str) -> bool:
         """Update a user's role; False on unknown role, missing user or DB down."""
@@ -958,12 +1044,15 @@ class UserStore:
     # Token metering (per-day usage rows)
     # ------------------------------------------------------------------
 
-    async def record_usage(self, user_id: str, tokens_in: int, tokens_out: int) -> None:
-        """Upsert today's usage row: add tokens, increment requests by 1.
+    async def record_usage(self, user_id: str, tokens_in: int, tokens_out: int, *, credits: float = 0.0) -> None:
+        """Upsert today's usage row: add tokens + credits, count one request.
 
-        No-op when the DB is down or no user is identified — metering must
-        never break the answer path. Zero-token calls still count the request
-        (token-less metering, e.g. audio transcription).
+        ``credits`` is the AI-credit cost of the request (core.pricing); it is
+        also debited from the user's balance (floored at 0) in the same
+        transaction, opening the credit cycle first when needed. No-op when
+        the DB is down or no user is identified — metering must never break
+        the answer path. Zero-token calls still count the request (token-less
+        metering, e.g. audio transcription).
         """
         if not user_id:
             return
@@ -991,6 +1080,7 @@ class UserStore:
                             "tokens_in": max(0, tokens_in),
                             "tokens_out": max(0, tokens_out),
                             "requests": 1,
+                            "credits": max(0.0, credits),
                         },
                     )
                 else:
@@ -1001,11 +1091,36 @@ class UserStore:
                             tokens_in=row.tokens_in + max(0, tokens_in),
                             tokens_out=row.tokens_out + max(0, tokens_out),
                             requests=row.requests + 1,
+                            credits=(getattr(row, "credits", 0.0) or 0.0) + max(0.0, credits),
                         )
                     )
+                if credits > 0:
+                    await self._debit_credits(session, user_id, credits)
                 await session.commit()
         except Exception:
             logger.warning("record_usage failed", exc_info=True)
+
+    async def _debit_credits(self, session: Any, user_id: str, credits: float) -> None:
+        """Subtract ``credits`` from the user's balance inside ``session``.
+
+        Opens the cycle at the tier allotment first when the balance was never
+        initialised, so a debit never leaves the column NULL.
+        """
+        from sqlalchemy import select, update
+
+        t = TABLES["users"]
+        row = (await session.execute(select(t).where(t.c.id == user_id))).first()
+        if row is None:
+            return
+        balance = getattr(row, "credits_balance", None)
+        if balance is None:
+            tier = (row.tier or "gratuit").strip().lower()
+            balance = float(catalog.get_tier(tier, settings=self.settings).get("monthly_credits", 0) or 0)
+        await session.execute(
+            update(t)
+            .where(t.c.id == user_id)
+            .values(credits_balance=max(0.0, float(balance) - credits))
+        )
 
     async def get_usage(self, user_id: str, days: int = 30) -> list[dict[str, Any]]:
         """Per-day usage rows, most recent first ([] when DB down)."""
