@@ -1041,6 +1041,156 @@ class UserStore:
         return [r.token for r in rows]
 
     # ------------------------------------------------------------------
+    # Payments (subscription purchases via Yengapay)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _payment_row(r: Any) -> dict[str, Any]:
+        """Normalize a payments row into the API payload shape (no raw_json)."""
+        return {
+            "id": r.id,
+            "user_id": r.user_id or "",
+            "reference": r.reference or "",
+            "intent_id": r.intent_id or "",
+            "tier_target": r.tier_target or "",
+            "amount_xof": int(r.amount_xof or 0),
+            "status": r.status or "pending",
+            "checkout_url": r.checkout_url or "",
+            "transaction_id": getattr(r, "transaction_id", "") or "",
+            "created_at": r.created_at or "",
+            "paid_at": getattr(r, "paid_at", "") or "",
+        }
+
+    async def create_payment(self, user_id: str, record: dict[str, Any]) -> Optional[dict[str, Any]]:
+        """Insert one pending purchase; returns it (None when DB down)."""
+        if not await self._ensure_db():
+            return None
+        row = {
+            "id": record.get("id") or uuid.uuid4().hex,
+            "user_id": user_id,
+            "reference": record["reference"],
+            "intent_id": record.get("intent_id", ""),
+            "tier_target": record.get("tier_target", ""),
+            "amount_xof": int(record.get("amount_xof", 0)),
+            "status": "pending",
+            "checkout_url": record.get("checkout_url", ""),
+            "transaction_id": "",
+            "raw_json": record.get("raw_json", ""),
+            "created_at": _utcnow_iso(),
+            "paid_at": "",
+        }
+        async with self._session_factory() as session:
+            await session.execute(TABLES["payments"].insert(), row)
+            await session.commit()
+        return {k: v for k, v in row.items() if k != "raw_json"}
+
+    async def get_payment_by_reference(self, reference: str) -> Optional[dict[str, Any]]:
+        """Look up one purchase by its merchant reference (None when missing)."""
+        if not reference or not await self._ensure_db():
+            return None
+        from sqlalchemy import select
+
+        t = TABLES["payments"]
+        async with self._session_factory() as session:
+            row = (await session.execute(select(t).where(t.c.reference == reference))).first()
+        return self._payment_row(row) if row else None
+
+    async def get_payment_for_user(self, payment_id: str, user_id: str) -> Optional[dict[str, Any]]:
+        """Owner-scoped lookup; None when not found/foreign or DB down."""
+        if not payment_id or not await self._ensure_db():
+            return None
+        from sqlalchemy import select
+
+        t = TABLES["payments"]
+        async with self._session_factory() as session:
+            row = (
+                await session.execute(
+                    select(t).where(t.c.id == payment_id).where(t.c.user_id == user_id)
+                )
+            ).first()
+        return self._payment_row(row) if row else None
+
+    async def list_payments(self, user_id: str, limit: int = 50) -> list[dict[str, Any]]:
+        """Newest-first purchases of one user ([] when DB down)."""
+        if not user_id or not await self._ensure_db():
+            return []
+        from sqlalchemy import select
+
+        t = TABLES["payments"]
+        async with self._session_factory() as session:
+            rows = (
+                await session.execute(
+                    select(t).where(t.c.user_id == user_id).order_by(t.c.created_at.desc()).limit(limit)
+                )
+            ).all()
+        return [self._payment_row(r) for r in rows]
+
+    async def update_payment_checkout(
+        self,
+        payment_id: str,
+        *,
+        checkout_url: str,
+        intent_id: str = "",
+        raw_json: str = "",
+    ) -> bool:
+        """Attach the hosted-checkout URL (and provider intent id) to a row."""
+        if not await self._ensure_db():
+            return False
+        from sqlalchemy import update
+
+        t = TABLES["payments"]
+        async with self._session_factory() as session:
+            result = await session.execute(
+                update(t)
+                .where(t.c.id == payment_id)
+                .values(checkout_url=checkout_url, intent_id=intent_id, raw_json=raw_json)
+            )
+            await session.commit()
+        return bool(result.rowcount)
+
+    async def transition_payment_status(
+        self,
+        reference: str,
+        status: str,
+        *,
+        transaction_id: str = "",
+        raw_json: str = "",
+    ) -> tuple[Optional[dict[str, Any]], bool]:
+        """Status update with idempotency: returns (row, transitioned).
+
+        ``paid`` is terminal — a paid row never transitions again (replay of a
+        DONE webhook must not re-grant the tier). failed/cancelled rows may
+        still transition to paid (the user can retry on the same checkout
+        link). Unknown references return (None, False).
+        """
+        if not reference or status not in ("pending", "paid", "failed", "cancelled"):
+            return None, False
+        if not await self._ensure_db():
+            return None, False
+        from sqlalchemy import select, update
+
+        t = TABLES["payments"]
+        async with self._session_factory() as session:
+            row = (await session.execute(select(t).where(t.c.reference == reference))).first()
+            if row is None:
+                return None, False
+            current = row.status or "pending"
+            if current == "paid" or current == status:
+                return self._payment_row(row), False
+            values: dict[str, Any] = {"status": status}
+            if transaction_id:
+                values["transaction_id"] = transaction_id
+            if raw_json:
+                values["raw_json"] = raw_json
+            if status == "paid":
+                values["paid_at"] = _utcnow_iso()
+            await session.execute(update(t).where(t.c.id == row.id).values(**values))
+            await session.commit()
+            updated = self._payment_row(row)
+            updated.update({k: v for k, v in values.items() if k != "raw_json"})
+            return updated, True
+
+    # ------------------------------------------------------------------
     # Token metering (per-day usage rows)
     # ------------------------------------------------------------------
 

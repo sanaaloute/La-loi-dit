@@ -155,6 +155,18 @@ class Settings(BaseSettings):
     smtp_from: str = ""  # defaults to smtp_username
     smtp_use_tls: bool = True
 
+    # --- payments (Yengapay mobile-money aggregator) --------------------------
+    # Merchant credentials from the Yengapay console (app.yengapay.com):
+    # group = organisation id (Paramètres ⇒ Organisation), project id and API
+    # key (Paramètres ⇒ Clés API), webhook secret (project settings). Empty
+    # credentials disable checkout: /payments/intent answers 503 while
+    # /payments/plans keeps serving prices for display.
+    yengapay_api_key: str = ""
+    yengapay_group_id: str = ""
+    yengapay_project_id: str = ""
+    yengapay_environment: str = "production"  # production | staging
+    yengapay_webhook_secret: str = ""
+
     # --- scalability / high availability ---
     # None => resolved as (env == "production"); set explicitly to override.
     strict_infra: Optional[bool] = None

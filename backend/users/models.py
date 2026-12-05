@@ -218,6 +218,27 @@ push_tokens = Table(
     Column("created_at", String(64)),
 )
 
+# Subscription purchases through Yengapay (mobile money). ``reference`` is the
+# unique merchant order id echoed back by the webhooks; ``intent_id`` is the
+# provider's payment-intent id when the creation response carries one.
+# "paid" is a terminal status: a paid row never transitions again.
+payments = Table(
+    "payments",
+    metadata,
+    Column("id", String(64), primary_key=True),
+    Column("user_id", String(64), index=True),
+    Column("reference", String(80), unique=True, index=True),
+    Column("intent_id", String(128), default="", index=True),
+    Column("tier_target", String(32), default=""),
+    Column("amount_xof", Integer, default=0),
+    Column("status", String(32), default="pending", index=True),  # pending | paid | failed | cancelled
+    Column("checkout_url", Text, default=""),
+    Column("transaction_id", String(128), default=""),
+    Column("raw_json", Text, default=""),
+    Column("created_at", String(64)),
+    Column("paid_at", String(64), default=""),
+)
+
 TABLES = {
     "users": users,
     "workspaces": workspaces,
@@ -229,4 +250,5 @@ TABLES = {
     "push_tokens": push_tokens,
     "user_dossiers": user_dossiers,
     "dossier_folders": dossier_folders,
+    "payments": payments,
 }
