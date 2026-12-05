@@ -334,9 +334,19 @@ export default function ChatScreen() {
             <View style={{ gap: 4 }}>
               <View style={styles.quotaHeader}>
                 <Ionicons name="alert-circle" size={15} color={colors.warnText} />
-                <Text style={styles.quotaTitle}>Quota journalier atteint</Text>
+                <Text style={styles.quotaTitle}>Quota atteint</Text>
               </View>
               <Text style={styles.quotaText}>{msg.text}</Text>
+              <Pressable
+                onPress={(e) => {
+                  e.stopPropagation?.();
+                  router.push("/tarifs");
+                }}
+                style={styles.quotaCta}
+              >
+                <Ionicons name="card-outline" size={13} color={colors.warnText} />
+                <Text style={styles.quotaCtaText}>Découvrir les offres Pro et Cabinet</Text>
+              </Pressable>
             </View>
           ) : response ? (
             <View>
@@ -860,6 +870,19 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   quotaTitle: { fontSize: 13, fontWeight: "600", color: colors.warnText },
   quotaText: { fontSize: 13, color: colors.warnText },
   quotaHint: { fontSize: 11, color: colors.warnText, opacity: 0.8 },
+  quotaCta: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 6,
+    borderWidth: 1,
+    borderColor: colors.warnBorder,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    marginTop: 6,
+  },
+  quotaCtaText: { fontSize: 12, fontWeight: "500", color: colors.warnText },
   streamingText: { fontSize: 14, color: colors.inkSoft, lineHeight: 21 },
   thinkingBox: {
     borderWidth: StyleSheet.hairlineWidth,

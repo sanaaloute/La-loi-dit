@@ -57,7 +57,8 @@
             "enableSceneSupport": true
           }
         }
-      ]
+      ],
+      "expo-web-browser"
     ],
     "extra": {
       "apiUrl": "https://api-yawoto.neobytech.net",

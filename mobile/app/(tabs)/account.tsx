@@ -14,7 +14,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   apiUrl,
@@ -49,6 +49,12 @@ function formatTokens(n: number): string {
   return String(n);
 }
 
+const TIER_LABELS: Record<string, string> = {
+  gratuit: "Gratuit",
+  pro: "Pro",
+  cabinet: "Cabinet",
+};
+
 /** The backend returns avatar_url as a site-relative "/api/v1/..." path. */
 function absoluteAvatarUrl(avatarUrl: string): string {
   return apiUrl(avatarUrl.replace(/^\/api\/v1/, ""));
@@ -56,6 +62,7 @@ function absoluteAvatarUrl(avatarUrl: string): string {
 
 export default function AccountScreen() {
   const { profile, token, refreshProfile, signOut, deleteAccount } = useAuth();
+  const router = useRouter();
   const { colors, isDark, toggleTheme } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [usage, setUsage] = useState<UsageResponse | null>(null);
@@ -326,6 +333,63 @@ export default function AccountScreen() {
             <Ionicons name="key-outline" size={16} color={colors.accent} />
             <Text style={styles.passwordButtonText}>Changer le mot de passe</Text>
           </Pressable>
+        </View>
+
+        {/* Abonnement & crédits IA */}
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Abonnement & crédits IA</Text>
+          <View style={styles.subscriptionRow}>
+            <Text style={styles.subscriptionTier}>
+              Offre actuelle :{" "}
+              <Text style={styles.subscriptionTierName}>
+                {TIER_LABELS[usage?.tier ?? profile?.tier ?? "gratuit"] ?? "Gratuit"}
+              </Text>
+            </Text>
+            <Pressable
+              style={styles.subscriptionLink}
+              onPress={() => router.push("/tarifs")}
+              accessibilityLabel="Voir les offres"
+            >
+              <Ionicons name="card-outline" size={14} color={colors.accent} />
+              <Text style={styles.subscriptionLinkText}>Voir les offres</Text>
+            </Pressable>
+          </View>
+          {usage?.credits?.enabled && usage.credits.balance !== null ? (
+            <>
+              <View style={styles.usageBarTrack}>
+                <View
+                  style={[
+                    styles.usageBarFill,
+                    {
+                      width: `${Math.max(
+                        2,
+                        Math.min(
+                          100,
+                          (usage.credits.balance / Math.max(1, usage.credits.monthly_credits)) * 100,
+                        ),
+                      )}%`,
+                    },
+                    usage.credits.balance / Math.max(1, usage.credits.monthly_credits) <= 0.1 && {
+                      backgroundColor: colors.danger,
+                    },
+                  ]}
+                />
+              </View>
+              <Text style={styles.usageText}>
+                {Math.round(usage.credits.balance).toLocaleString("fr-FR")} /{" "}
+                {usage.credits.monthly_credits.toLocaleString("fr-FR")} crédits IA
+              </Text>
+              {usage.credits.reset_at ? (
+                <Text style={styles.usageRemaining}>
+                  Renouvellement le {shortDay(usage.credits.reset_at)}
+                </Text>
+              ) : null}
+            </>
+          ) : (
+            <Text style={styles.mutedText}>
+              Les crédits IA ne sont pas encore activés sur cet environnement.
+            </Text>
+          )}
         </View>
 
         {/* Usage quotidien */}
@@ -623,6 +687,20 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingVertical: 10,
   },
   passwordButtonText: { fontSize: 13, fontWeight: "500", color: colors.ink },
+  subscriptionRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  subscriptionTier: { fontSize: 13, color: colors.muted },
+  subscriptionTierName: { fontWeight: "600", color: colors.ink },
+  subscriptionLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  subscriptionLinkText: { fontSize: 12, fontWeight: "500", color: colors.accent },
   mutedText: { fontSize: 13, color: colors.muted },
   usageBarTrack: {
     height: 8,

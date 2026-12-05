@@ -104,6 +104,7 @@ function AuthGate() {
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="onboarding" options={{ presentation: "modal" }} />
+      <Stack.Screen name="tarifs" options={{ presentation: "modal" }} />
     </Stack>
   );
 }
