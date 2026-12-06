@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from backend.api.deps import get_ctx
@@ -46,6 +48,37 @@ def read_mobile_release(data_dir: Path) -> dict[str, Any]:
         logger.warning("mobile release file unreadable", exc_info=True)
         return {}
     return raw if isinstance(raw, dict) else {}
+
+
+def write_mobile_release(data_dir: Path, payload: dict[str, Any]) -> Path:
+    """Persist the release payload atomically (temp file + replace) so the
+    public ``/app/version`` endpoint never reads a torn file. Used by the
+    admin dashboard; validation happens there."""
+    path = data_dir / RELEASE_FILENAME
+    data = json.dumps(payload, ensure_ascii=False, indent=1) + "\n"
+    tmp_name = ""
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(
+            dir=str(data_dir), prefix=path.stem, suffix=".tmp"
+        )
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(data)
+        os.replace(tmp_name, path)
+    except OSError as exc:
+        if tmp_name:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+        logger.error(
+            "cannot write mobile release file",
+            extra={"path": str(path), "error": str(exc)},
+        )
+        raise HTTPException(
+            status_code=500, detail=f"cannot write mobile release file: {exc}"
+        ) from exc
+    return path
 
 
 @router.get("/version", response_model=MobileReleaseOut)

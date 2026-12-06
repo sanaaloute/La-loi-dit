@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Cpu, FileText, LayoutDashboard, Search, ShieldCheck, Users } from "lucide-react";
+import { Cpu, FileText, LayoutDashboard, Search, ShieldCheck, Smartphone, Users } from "lucide-react";
 import AppShell from "@/components/AppShell";
+import AppReleaseTab from "@/components/admin/AppReleaseTab";
 import DocumentsTab from "@/components/admin/DocumentsTab";
 import OverviewTab from "@/components/admin/OverviewTab";
 import PromptsTab from "@/components/admin/PromptsTab";
@@ -15,7 +16,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import { useAuthToken } from "@/lib/useAuth";
 import { me, type UserProfile } from "@/lib/api";
 
-type TabId = "apercu" | "documents" | "recherches" | "utilisateurs" | "fournisseurs";
+type TabId = "apercu" | "documents" | "recherches" | "utilisateurs" | "fournisseurs" | "application";
 
 const TABS: { id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: "apercu", label: "Aperçu", icon: LayoutDashboard },
@@ -23,6 +24,7 @@ const TABS: { id: TabId; label: string; icon: React.ComponentType<{ className?: 
   { id: "recherches", label: "Recherches", icon: Search },
   { id: "utilisateurs", label: "Utilisateurs", icon: Users },
   { id: "fournisseurs", label: "Fournisseurs", icon: Cpu },
+  { id: "application", label: "Application", icon: Smartphone },
 ];
 
 export default function AdminPage() {
@@ -114,6 +116,7 @@ export default function AdminPage() {
           {tab === "recherches" && <PromptsTab />}
           {tab === "utilisateurs" && <UsersTab />}
           {tab === "fournisseurs" && <ProvidersTab />}
+          {tab === "application" && <AppReleaseTab />}
         </div>
       )}
     </AppShell>

@@ -1762,6 +1762,22 @@ export interface ProvidersResponse {
   infra: Record<string, unknown>;
 }
 
+/** Store release announced to the mobile apps (data/mobile_release.json). */
+export interface AppRelease {
+  latest_version: string;
+  release_notes: string;
+  store_url_ios: string;
+  store_url_android: string;
+}
+
+/** Editable release fields; empty store URLs fall back to the defaults. */
+export interface AppReleaseUpdate {
+  latest_version: string;
+  release_notes: string;
+  store_url_ios?: string;
+  store_url_android?: string;
+}
+
 export type PromptSource = "search" | "chat" | "chat_stream" | "ws_chat";
 
 export interface UserPromptRecord {
@@ -1958,6 +1974,9 @@ export const adminApi = {
     adminRequest<void>(`/users/${encodeURIComponent(id)}`, { method: "DELETE" }),
   usage: (days = 30) => adminRequest<AdminUsageResponse>(`/usage?days=${days}`),
   providers: () => adminRequest<ProvidersResponse>("/providers"),
+  appRelease: () => adminRequest<AppRelease>("/app-release"),
+  updateAppRelease: (body: AppReleaseUpdate) =>
+    adminRequest<AppRelease>("/app-release", { method: "PUT", json: body }),
   folders: () => adminRequest<FoldersResponse>("/documents/folders"),
   createFolder: (name: string) =>
     adminRequest<FolderCreateResponse>("/documents/folders", { method: "POST", json: { name } }),

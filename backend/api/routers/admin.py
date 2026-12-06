@@ -29,6 +29,11 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Reques
 from pydantic import BaseModel
 
 from backend.api.deps import get_ctx
+from backend.api.routers.mobile import (
+    MobileReleaseOut,
+    read_mobile_release,
+    write_mobile_release,
+)
 from backend.core import catalog
 from backend.core.models import (
     AuditLogEntry,
@@ -547,6 +552,77 @@ async def providers_overview(request: Request) -> ProvidersResponse:
         defaults=defaults,
         infra=dict(ctx.infra_status or {}),
     )
+
+
+# ---------------------------------------------------------------------------
+# Dashboard: mobile app release announcement
+# ---------------------------------------------------------------------------
+
+
+class AppReleaseUpdate(BaseModel):
+    """Editable fields of ``data/mobile_release.json``.
+
+    An empty ``latest_version`` disables the update prompt (kill switch).
+    Empty store URLs fall back to the defaults on read, so they are omitted
+    from the written file.
+    """
+
+    latest_version: str = ""
+    release_notes: str = ""
+    store_url_ios: str = ""
+    store_url_android: str = ""
+
+
+_RELEASE_VERSION_RE = re.compile(r"^\d+(\.\d+){0,3}$")
+_RELEASE_NOTES_MAX = 2000
+
+
+def _release_write_payload(payload: AppReleaseUpdate) -> dict[str, Any]:
+    version = payload.latest_version.strip()
+    if version and not _RELEASE_VERSION_RE.match(version):
+        raise HTTPException(
+            status_code=400,
+            detail=f"invalid version: {payload.latest_version!r} (expected e.g. 1.2.1)",
+        )
+    notes = payload.release_notes.strip()
+    if len(notes) > _RELEASE_NOTES_MAX:
+        raise HTTPException(
+            status_code=400,
+            detail=f"release notes too long (max {_RELEASE_NOTES_MAX} chars)",
+        )
+    data: dict[str, Any] = {"latest_version": version, "release_notes": notes}
+    for field in ("store_url_ios", "store_url_android"):
+        url = getattr(payload, field).strip()
+        if not url:
+            continue
+        if not url.startswith("https://"):
+            raise HTTPException(status_code=400, detail=f"{field} must be an https:// URL")
+        data[field] = url
+    return data
+
+
+@router.get("/app-release", response_model=MobileReleaseOut)
+async def get_app_release(request: Request) -> MobileReleaseOut:
+    """Exactly what the mobile apps currently see at ``GET /app/version``."""
+    ctx = get_ctx(request)
+    return MobileReleaseOut(**read_mobile_release(ctx.settings.data_dir))
+
+
+@router.put("/app-release", response_model=MobileReleaseOut)
+async def put_app_release(payload: AppReleaseUpdate, request: Request) -> MobileReleaseOut:
+    """Publish (or silence) the store release announced to the mobile apps.
+
+    Only announce a version once the stores actually serve it: the apps
+    prompt on every cold start while behind, with a link to the listing.
+    """
+    ctx = get_ctx(request)
+    data = _release_write_payload(payload)
+    write_mobile_release(ctx.settings.data_dir, data)
+    logger.info(
+        "mobile release updated",
+        extra={"latest_version": data["latest_version"]},
+    )
+    return MobileReleaseOut(**data)
 
 
 # ---------------------------------------------------------------------------
