@@ -9,6 +9,9 @@ interface ShareAnswerButtonProps {
   answer: string;
   citations: Citation[];
   confidence: number;
+  /** Session containing the answer — the server snapshots the stored
+   * message (preferred over the legacy raw-content body). */
+  sessionId?: string;
   token: string | null;
 }
 
@@ -22,6 +25,7 @@ export default function ShareAnswerButton({
   answer,
   citations,
   confidence,
+  sessionId,
   token,
 }: ShareAnswerButtonProps) {
   const [pending, setPending] = useState(false);
@@ -32,7 +36,10 @@ export default function ShareAnswerButton({
     if (!token || pending) return;
     setPending(true);
     try {
-      const res = await createShare({ query, answer, citations, confidence }, token);
+      const payload = sessionId
+        ? { session_id: sessionId }
+        : { query, answer, citations, confidence };
+      const res = await createShare(payload, token);
       await navigator.clipboard.writeText(`${window.location.origin}${res.url_path}`);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);

@@ -21,6 +21,15 @@ logger = logging.getLogger(__name__)
 # Probing endpoints stay unthrottled so orchestrators/monitors never get 429s.
 _EXEMPT_PATHS = {"/health", "/ready", "/metrics"}
 
+# Credential endpoints get an extra strict per-IP bucket (brute-force
+# backstop): a handful of attempts per minute, on top of the global limits.
+_AUTH_BRUTE_FORCE_PATHS = {
+    "/api/v1/auth/token",
+    "/api/v1/auth/register",
+    "/api/v1/auth/password-reset/request",
+    "/api/v1/auth/password-reset/confirm",
+}
+
 
 def _settings_for(request: Request):
     ctx = getattr(request.app.state, "ctx", None)
@@ -117,6 +126,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         super().__init__(app)
         self._hits_minute: dict[str, deque[float]] = {}
         self._hits_second: dict[str, deque[float]] = {}
+        self._hits_auth: dict[str, deque[float]] = {}
 
     async def dispatch(self, request: Request, call_next):
         if request.url.path in _EXEMPT_PATHS:
@@ -126,6 +136,25 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         settings = _settings_for(request)
         ctx = getattr(request.app.state, "ctx", None)
         cache: Optional[Any] = getattr(ctx, "cache", None)
+
+        # --- strict per-IP bucket for credential endpoints ---
+        if request.url.path in _AUTH_BRUTE_FORCE_PATHS:
+            host = request.client.host if request.client else "unknown"
+            auth_key = f"auth:{host}"
+            auth_limit = settings.auth_rate_limit_per_minute
+            if isinstance(cache, RedisCache):
+                allowed, retry_after = await _allow_shared_window(cache, auth_key, auth_limit, 60)
+                if not allowed:
+                    return _rate_limit_response(retry_after)
+            else:
+                now = time.monotonic()
+                window = self._hits_auth.setdefault(auth_key, deque())
+                while window and now - window[0] >= 60.0:
+                    window.popleft()
+                if len(window) >= auth_limit:
+                    retry_after = max(1, int(60.0 - (now - window[0]))) if window else 60
+                    return _rate_limit_response(retry_after)
+                window.append(now)
 
         # --- single active session check (authenticated users only) ---
         if user_id and jti and settings.single_session_per_user:
@@ -177,6 +206,36 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             return _rate_limit_response(retry_after)
         window.append(now)
         return await call_next(request)
+
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    """Baseline HTTP security headers on every response (429s included).
+
+    Set at the API layer so neither the direct (mobile) path nor the web
+    proxy path depends on reverse-proxy config. The strict CSP suits a JSON
+    API (no HTML, no scripts); the dev-only interactive docs (/docs, /redoc)
+    load CDN assets, so they skip CSP while keeping the other headers.
+    """
+
+    _DOCS_PATHS = {"/docs", "/redoc", "/openapi.json"}
+
+    async def dispatch(self, request: Request, call_next):
+        response = await call_next(request)
+        headers = response.headers
+        headers.setdefault("X-Content-Type-Options", "nosniff")
+        headers.setdefault("X-Frame-Options", "DENY")
+        headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        if request.url.path not in self._DOCS_PATHS:
+            headers.setdefault(
+                "Content-Security-Policy",
+                "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+            )
+        # TLS terminates upstream (Cloudflare tunnel / nginx): browsers
+        # ignore HSTS over plain HTTP, so emitting it here is safe either way.
+        headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+        return response
 
 
 class AuditLogMiddleware(BaseHTTPMiddleware):

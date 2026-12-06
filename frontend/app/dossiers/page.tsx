@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import {
@@ -11,10 +11,12 @@ import {
   FolderPlus,
   Loader2,
   Scale,
+  Search,
   Send,
   Sparkles,
   Trash2,
   UploadCloud,
+  X,
 } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import BookmarksPanel from "@/components/BookmarksPanel";
@@ -81,6 +83,12 @@ function DossiersContent() {
   const [creating, setCreating] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
+  // "Nouveau dossier" modal.
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  // Search + filters over the folder cards.
+  const [folderQuery, setFolderQuery] = useState("");
+  const [dateFilter, setDateFilter] = useState<"all" | "7d" | "30d">("all");
+  const [contentFilter, setContentFilter] = useState<"all" | "docs" | "empty">("all");
 
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const [folderExchanges, setFolderExchanges] = useState<FolderExchange[]>([]);
@@ -139,6 +147,9 @@ function DossiersContent() {
       const folder = await createFolder(name, "", token);
       setFolders((prev) => [folder, ...(prev ?? [])]);
       setNewFolderName("");
+      setNewFolderOpen(false);
+      // Land inside the new case so the user can drop their files right away.
+      openFolder(folder);
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : "Échec de la création du dossier.");
     } finally {
@@ -269,6 +280,26 @@ function DossiersContent() {
     : [];
   const unfiledDocs = (dossiers ?? []).filter((d) => !d.folder_id);
 
+  // Folder cards after the search text + date/content filters.
+  const filteredFolders = useMemo(() => {
+    const q = folderQuery.trim().toLowerCase();
+    const now = Date.now();
+    return (folders ?? []).filter((f) => {
+      if (q && !f.name.toLowerCase().includes(q)) return false;
+      if (dateFilter !== "all") {
+        const days = dateFilter === "7d" ? 7 : 30;
+        const created = Date.parse(f.created_at);
+        if (Number.isNaN(created) || now - created > days * 24 * 3600 * 1000) return false;
+      }
+      if (contentFilter === "docs" && f.document_count === 0) return false;
+      if (contentFilter === "empty" && f.document_count > 0) return false;
+      return true;
+    });
+  }, [folders, folderQuery, dateFilter, contentFilter]);
+
+  const filtersActive =
+    folderQuery.trim().length > 0 || dateFilter !== "all" || contentFilter !== "all";
+
   const dropzone = (
     <div
       onDragOver={(e) => {
@@ -372,7 +403,7 @@ function DossiersContent() {
   }
 
   return (
-    <AppShell disclaimer="L'analyse de vos documents est fournie à titre informatif et ne constitue pas un conseil juridique.">
+    <AppShell>
       {!token ? (
         <GatePanel body="Vos dossiers sont liés à votre compte. Connectez-vous pour les retrouver." />
       ) : (
@@ -738,100 +769,151 @@ function DossiersContent() {
               </div>
             </div>
           ) : (
-            /* -------- Home: folders + unfiled documents -------- */
+            /* -------- Home: folder cards with search/filter + "Nouveau dossier" -------- */
             <div>
-              {/* New folder */}
-              <div className="mb-6 flex items-center gap-2">
-                <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-gray-300 bg-white px-3.5 py-2.5">
-                  <FolderPlus className="h-4 w-4 shrink-0 text-gold" />
-                  <input
-                    type="text"
-                    value={newFolderName}
-                    onChange={(e) => setNewFolderName(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") void handleCreateFolder();
-                    }}
-                    placeholder="Nouveau dossier (ex. : Litige bail commercial Kaboré)…"
-                    aria-label="Nom du nouveau dossier"
-                    className="min-w-0 flex-1 bg-transparent text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void handleCreateFolder()}
-                  disabled={creating || !newFolderName.trim()}
-                  className="flex h-10 shrink-0 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
-                >
-                  {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderPlus className="h-4 w-4" />}
-                  Créer
-                </button>
+              {/* Nouveau dossier */}
+              <button
+                type="button"
+                onClick={() => {
+                  setCreateError(null);
+                  setNewFolderOpen(true);
+                }}
+                className="mb-6 flex w-full items-center justify-center gap-2 rounded-xl border border-gold/50 bg-gold-light px-4 py-3 text-sm font-semibold text-gold transition-colors hover:border-gold hover:shadow-panel"
+              >
+                <FolderPlus className="h-4 w-4" />
+                Nouveau dossier
+              </button>
+
+              {/* Search */}
+              <div className="relative mb-3">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
+                <input
+                  type="text"
+                  value={folderQuery}
+                  onChange={(e) => setFolderQuery(e.target.value)}
+                  placeholder="Rechercher un dossier…"
+                  aria-label="Rechercher un dossier"
+                  className="w-full rounded-lg border border-gray-300 bg-white py-2.5 pl-9 pr-8 text-sm text-gray-900 placeholder:text-gray-400 focus:border-accent/60 focus:outline-none"
+                />
+                {folderQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setFolderQuery("")}
+                    aria-label="Effacer la recherche"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
               </div>
-              {createError && (
-                <p className="mb-4 rounded-lg border border-red-700/30 bg-red-700/10 px-3 py-2 text-xs text-red-700">
-                  {createError}
-                </p>
-              )}
+
+              {/* Filters */}
+              <div className="mb-6 flex flex-wrap items-center gap-2">
+                {(
+                  [
+                    { key: "all", label: "Toutes dates" },
+                    { key: "7d", label: "7 derniers jours" },
+                    { key: "30d", label: "30 derniers jours" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setDateFilter(opt.key)}
+                    className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                      dateFilter === opt.key
+                        ? "bg-accent text-white"
+                        : "border border-gray-300 bg-white text-gray-600 hover:border-accent/40"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+                <span className="mx-1 hidden h-4 w-px bg-gray-300 sm:block" />
+                {(
+                  [
+                    { key: "all", label: "Tous" },
+                    { key: "docs", label: "Avec documents" },
+                    { key: "empty", label: "Vides" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setContentFilter(opt.key)}
+                    className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                      contentFilter === opt.key
+                        ? "bg-accent text-white"
+                        : "border border-gray-300 bg-white text-gray-600 hover:border-accent/40"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
 
               {/* Folders grid */}
-              {folders && folders.length > 0 && (
+              {(folders ?? []).length > 0 && (
                 <div className="mb-8">
                   <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-500">
                     Mes affaires
                   </h2>
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {folders.map((folder) => (
-                      <div
-                        key={folder.id}
-                        className="group relative flex flex-col rounded-xl border border-gold/30 bg-white p-4 text-left transition-all hover:border-gold/60 hover:shadow-panel"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => openFolder(folder)}
-                          className="flex flex-1 flex-col text-left"
+                  {filteredFolders.length === 0 ? (
+                    <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center shadow-panel">
+                      <Search className="mx-auto h-6 w-6 text-gray-300" />
+                      <p className="mt-2 text-xs text-gray-500">
+                        Aucun dossier ne correspond à ces critères.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                      {filteredFolders.map((folder) => (
+                        <div
+                          key={folder.id}
+                          className="group relative flex flex-col rounded-xl border border-gold/30 bg-white p-4 text-left transition-all hover:border-gold/60 hover:shadow-panel"
                         >
-                          <span className="mb-2 flex items-center justify-between gap-2">
-                            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-gold-light">
-                              <FolderOpen className="h-4 w-4 text-gold" />
-                            </span>
-                            <span className="text-[10px] text-gray-400">{relativeDate(folder.created_at)}</span>
-                          </span>
-                          <span className="line-clamp-2 text-sm font-medium leading-snug text-gray-900">
-                            {folder.name}
-                          </span>
-                          <span className="mt-auto pt-3 text-[11px] text-gray-500">
-                            {folder.document_count} document{folder.document_count > 1 ? "s" : ""}
-                          </span>
-                        </button>
-                        <span className="mt-3 flex items-center justify-between border-t border-gray-100 pt-3">
-                          <span className="text-[11px] font-medium text-accent group-hover:underline">
-                            Analyser l'affaire →
-                          </span>
                           <button
                             type="button"
-                            onClick={() => void handleDeleteFolder(folder)}
-                            disabled={deletingId === folder.id}
-                            title="Supprimer ce dossier"
-                            aria-label="Supprimer ce dossier"
-                            className="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
+                            onClick={() => openFolder(folder)}
+                            className="flex flex-1 flex-col text-left"
                           >
-                            {deletingId === folder.id ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Trash2 className="h-3.5 w-3.5" />
-                            )}
+                            <span className="mb-2 flex items-center justify-between gap-2">
+                              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-gold-light">
+                                <FolderOpen className="h-4 w-4 text-gold" />
+                              </span>
+                              <span className="text-[10px] text-gray-400">{relativeDate(folder.created_at)}</span>
+                            </span>
+                            <span className="line-clamp-2 text-sm font-medium leading-snug text-gray-900">
+                              {folder.name}
+                            </span>
+                            <span className="mt-auto pt-3 text-[11px] text-gray-500">
+                              {folder.document_count} document{folder.document_count > 1 ? "s" : ""}
+                            </span>
                           </button>
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                          <span className="mt-3 flex items-center justify-between border-t border-gray-100 pt-3">
+                            <span className="text-[11px] font-medium text-accent group-hover:underline">
+                              Analyser l'affaire →
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteFolder(folder)}
+                              disabled={deletingId === folder.id}
+                              title="Supprimer ce dossier"
+                              aria-label="Supprimer ce dossier"
+                              className="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
+                            >
+                              {deletingId === folder.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Trash2 className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              )}
-
-              {dropzone}
-              {uploadError && (
-                <p className="mb-4 rounded-lg border border-red-700/30 bg-red-700/10 px-3 py-2 text-xs text-red-700">
-                  {uploadError}
-                </p>
               )}
 
               {loadError ? (
@@ -863,6 +945,80 @@ function DossiersContent() {
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{unfiledDocs.map(docCard)}</div>
                 </div>
               ) : null}
+
+              {/* Nouveau dossier modal */}
+              {newFolderOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!creating) setNewFolderOpen(false);
+                    }}
+                    aria-label="Fermer"
+                    className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+                  />
+                  <div className="relative w-full max-w-md rounded-2xl border border-gray-200 bg-surface-elevated p-6 shadow-panel">
+                    <div className="mb-3 flex items-center justify-between">
+                      <h2 className="font-serif text-lg font-bold text-gray-900">Nouveau dossier</h2>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!creating) setNewFolderOpen(false);
+                        }}
+                        aria-label="Fermer"
+                        className="rounded-lg p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <p className="mb-4 text-xs text-gray-500">
+                      Nommez votre affaire (ex. : Litige bail commercial Kaboré). Vous pourrez
+                      ensuite y déposer vos pièces.
+                    </p>
+                    <input
+                      type="text"
+                      value={newFolderName}
+                      onChange={(e) => setNewFolderName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void handleCreateFolder();
+                      }}
+                      placeholder="Nom du dossier…"
+                      aria-label="Nom du nouveau dossier"
+                      autoFocus
+                      disabled={creating}
+                      className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-accent/60 focus:outline-none disabled:opacity-60"
+                    />
+                    {createError && (
+                      <p className="mt-3 rounded-lg border border-red-700/30 bg-red-700/10 px-3 py-2 text-xs text-red-700">
+                        {createError}
+                      </p>
+                    )}
+                    <div className="mt-5 flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setNewFolderOpen(false)}
+                        disabled={creating}
+                        className="rounded-xl px-4 py-2 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 disabled:opacity-50"
+                      >
+                        Annuler
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleCreateFolder()}
+                        disabled={creating || !newFolderName.trim()}
+                        className="flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
+                      >
+                        {creating ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <FolderPlus className="h-4 w-4" />
+                        )}
+                        Créer
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

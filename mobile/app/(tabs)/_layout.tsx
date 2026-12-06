@@ -3,9 +3,9 @@ import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../src/theme-context";
 
-// Tab bar mirrors the web sidebar: Accueil, Veille, Sources, Dossiers, Compte.
-// History lives in the chat header (drawer pattern, like the web) and the
-// drafting tool is reached from the chat empty state.
+// Tab bar mirrors the web sidebar: Accueil, Rédaction, Sources, Dossiers,
+// Compte. Veille is merged into Sources (recent-publications card). History
+// lives in the chat header (drawer pattern, like the web).
 export default function TabsLayout() {
   const { colors } = useTheme();
   return (
@@ -34,11 +34,11 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="veille"
+        name="redaction"
         options={{
-          title: "Veille",
+          title: "Rédaction",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="notifications-outline" size={size} color={color} />
+            <Ionicons name="create-outline" size={size} color={color} />
           ),
         }}
       />

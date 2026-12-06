@@ -432,17 +432,16 @@ select models, and legacy `model` request fields or query parameters are
 ignored; the server always applies its fixed role assignments.
 
 `GET /api/v1/usage/me` returns today's usage, 30-day history, and the shared
-budgets: `daily_token_budget` (also exposed as `daily_budget` for compatibility),
-`daily_request_budget`, `remaining_tokens`, and `remaining_requests`. Defaults
-are 5 000 000 tokens and 30 requests per account per day. Daily quotas and
-anti-abuse rate limits remain active regardless of the fixed model assignments.
+budgets: `daily_token_budget` (also exposed as `daily_budget` for compatibility)
+and `remaining_tokens`, plus the AI-credit state. The daily token budget is a
+shared 5 000 000-token anti-abuse backstop; the real usage cap is the monthly
+AI-credit allotment of the subscription tier — there is no daily request-count
+limit. Anti-abuse rate limits remain active regardless of the fixed model
+assignments.
 
 ## Admin (`backend/api/routers/admin.py`)
 
-All endpoints require the ADMIN role. `GET/PATCH
-/api/v1/admin/settings/daily-budgets` reads and updates the global budget for
-all users; the PATCH body is a flat object such as
-`{"daily_request_budget": 30, "daily_token_budget": 5000000}`.
+All endpoints require the ADMIN role.
 
 ### User lifecycle
 

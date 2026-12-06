@@ -55,7 +55,7 @@ class Settings(BaseSettings):
     # Push freshness events to registered mobile devices (Expo Push API).
     # Android production builds additionally need FCM credentials in EAS.
     push_notifications_enabled: bool = False
-    app_name: str = "Burkina Faso Legal AI"
+    app_name: str = "Yawoto"
     app_version: str = "0.1.0"
     secret_key: str = "change-me-in-production"
     data_dir: Path = Path("./data")
@@ -73,7 +73,7 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = 180.0
     # Per-role chat model overrides (empty = keep the core.llm constant for
     # that role). Production uses them to point roles at OpenRouter models
-    # (e.g. LEGAL_AI_LLM_MODEL_SYNTHESIS=anthropic/claude-sonnet-4.5) while
+    # (e.g. LEGAL_AI_LLM_MODEL_SYNTHESIS=deepseek/deepseek-v4-flash) while
     # local development keeps the Afrikia constants.
     llm_model_router: str = ""
     llm_model_classification: str = ""
@@ -81,7 +81,7 @@ class Settings(BaseSettings):
     llm_model_analysis: str = ""
     llm_model_synthesis: str = ""
     # Optional JSON remapping the per-tier role models of core.llm.TIER_ROLE_MODELS,
-    # e.g. {"cabinet": {"synthesis": "anthropic/claude-opus-4.5"}}.
+    # e.g. {"cabinet": {"synthesis": "deepseek/deepseek-v4-pro"}}.
     llm_tier_models_json: str = ""
     # AI-credit enforcement: None = automatic (on for the OpenRouter provider,
     # off elsewhere); true/false forces the behaviour explicitly.
@@ -98,8 +98,8 @@ class Settings(BaseSettings):
     tier_catalog_json: str = ""
     # --- token metering / quotas / answer cache -------------------------------
     answer_cache_enabled: bool = True
-    answer_cache_semantic_threshold: float = 0.995  # cosine floor for near-duplicate hits; legal questions differing by one fact must not share answers
-    answer_cache_max_index: int = 50  # semantic index size (most recent entries)
+    answer_cache_semantic_threshold: float = 0.98  # cosine floor for near-duplicate hits; legal questions differing by one fact must not share answers
+    answer_cache_max_index: int = 200  # semantic index size (most recent entries)
     embedding_model: str = "text-embedding-3-small"
     embedding_dimension: int = 384
     embedding_api_base: str = ""  # separate from llm_api_base for split providers
@@ -124,7 +124,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     redis_enabled: bool = False
     cache_ttl_seconds: int = 3600
-    retrieval_cache_ttl_seconds: int = 300  # short TTL so re-indexing is visible quickly
+    retrieval_cache_ttl_seconds: int = 900  # short TTL so re-indexing is visible quickly
 
     # --- PostgreSQL (defaults to local SQLite for development) ---
     database_url: str = "sqlite+aiosqlite:///./data/legal_ai.db"
@@ -135,6 +135,18 @@ class Settings(BaseSettings):
     jwt_refresh_expire_days: int = 30
     rate_limit_per_minute: int = 10_000  # dev: effectively unlimited; tighten at deployment
     rate_limit_per_second: int = 5  # per-user/IP per-second burst cap
+    # Extra-strict bucket for the credential endpoints (login, registration,
+    # password reset) — brute-force backstop on top of the global limiter.
+    auth_rate_limit_per_minute: int = 5
+    # Failed-login lockout: this many consecutive failures for one identifier
+    # locks further attempts for ``auth_lockout_minutes``.
+    auth_lockout_threshold: int = 10
+    auth_lockout_minutes: int = 15
+    # WebSocket chat: the HTTP rate-limit middleware never sees WS connections,
+    # so the endpoint enforces its own per-user/IP window. Auth timeout bounds
+    # how long an unauthenticated socket may linger before its first message.
+    ws_rate_limit_per_minute: int = 10
+    ws_auth_timeout_seconds: float = 10.0
     single_session_per_user: bool = True  # invalidate previous tokens on the same device
     # Comma-separated browser origins allowed to call the API directly (CORS).
     # Needed for real-time SSE: bypassing the Next.js /backend-api proxy with
@@ -175,6 +187,10 @@ class Settings(BaseSettings):
     # --- observability ---
     otel_endpoint: str = "http://localhost:4318"
     otel_enabled: bool = False
+    # Bearer token required on GET /metrics. When empty, /metrics answers 404
+    # in production (internal metrics must not be public) and stays open in
+    # development.
+    metrics_token: str = ""
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
     langfuse_host: str = "http://localhost:3100"
@@ -184,14 +200,14 @@ class Settings(BaseSettings):
     max_retrieval_retries: int = 1
     max_reflection_iterations: int = 1
     # retrieval / ranking
-    default_top_k: int = 8
-    retrieval_fetch_k: int = 20  # candidates fetched per worker before fusion/rerank
+    default_top_k: int = 10
+    retrieval_fetch_k: int = 12  # candidates fetched per worker before fusion/rerank
     rerank_llm_enabled: bool = True  # LLM rescore blended into rerank (one extra call per retrieval branch)
     # Candidates entering the expensive rerank passes (dense re-embedding +
     # LLM rescore) per branch. The fused list is RRF-ordered, so truncation
     # keeps the likely-best candidates; uncapped reranking dominates query
     # latency on local GPU (every branch re-embeds every candidate).
-    rerank_max_candidates: int = 16
+    rerank_max_candidates: int = 12
     rrf_k: int = 60  # reciprocal-rank-fusion constant
     retrieval_similarity_floor: float = 0.45  # strong semantic match floor
     retrieval_weak_similarity_floor: float = 0.25
@@ -254,7 +270,7 @@ class Settings(BaseSettings):
     search_max_content_chars: int = 1200  # per-chunk content cap from web sources
     # confidence / escalation
     confidence_threshold: float = 0.55  # below this the answer carries a low-confidence warning
-    human_review_threshold: float = 0.40  # below this, escalate to a human legal expert
+    human_review_threshold: float = 0.50  # below this, escalate to a human legal expert
     min_evidence_score: float = 0.05  # evidence weaker than this is ignored by ranking
     coverage_retry_threshold: float = 0.6  # below this the coverage auditor requests re-retrieval
     # agents / guardrails
@@ -263,7 +279,7 @@ class Settings(BaseSettings):
     # Evidence selection is per sub-question: each retrieval branch keeps its
     # best chunks (score >= min_evidence_score), capped at this many — no
     # global cap, so one sub-question cannot starve the others of evidence.
-    answer_max_evidence_per_subquestion: int = 5
+    answer_max_evidence_per_subquestion: int = 3
     input_max_chars: int = 8000  # user queries longer than this is truncated
     input_max_words: int = 200  # user queries longer than this are rejected (HTTP 400)
     evidence_injection_screening: bool = True  # scan retrieved chunks for embedded instructions before prompting
@@ -279,6 +295,43 @@ class Settings(BaseSettings):
     # must stay <= nginx's client_max_body_size (100m) or nginx rejects first.
     max_upload_bytes_admin: int = 100 * 1024 * 1024
     max_upload_bytes_user: int = 25 * 1024 * 1024
+    # Chat attachments (documents, images, audio): 10 MB per file, at most
+    # ``chat_attachment_max_files`` per message, rows expire after the TTL.
+    chat_attachment_max_bytes: int = 10 * 1024 * 1024
+    chat_attachment_max_files: int = 3
+    chat_attachment_ttl_hours: int = 24
+    # Upload content security (backend.core.upload_security): magic-byte
+    # sniffing and the executable-signature blocklist are always on; the ZIP
+    # bounds defuse docx/xlsx decompression bombs before python-docx/openpyxl
+    # ever parse the archive.
+    upload_zip_max_members: int = 10_000
+    upload_zip_max_ratio: float = 100.0  # uncompressed:compressed per archive
+    upload_zip_max_uncompressed_bytes: int = 512 * 1024 * 1024
+    # User-facing document parsing caps (chat attachments + dossiers). Corpus
+    # ingestion keeps its own (unbounded) settings — long legal texts must
+    # reindex fully; user uploads are short-lived prompts, not the corpus.
+    attachment_pdf_max_pages: int = 200
+    attachment_ocr_max_pages: int = 25  # OCR'd pages per uploaded PDF max
+    # Public share links (POST /share): per-user cap so the feature cannot be
+    # abused as unbounded anonymous hosting.
+    share_max_per_user: int = 100
+    # Hard ceiling for one OCR batch subprocess (replaces the unbounded
+    # 30s-per-page growth, which let a small crafted PDF pin a CPU for hours).
+    ocr_max_timeout_seconds: int = 600
+    # ClamAV malware scanning of uploads (clamd INSTREAM). Off by default so
+    # dev runs without the sidecar; enable with the clamav compose service.
+    # Fail-closed in production: an unreachable scanner rejects the upload
+    # rather than letting an unscanned file through.
+    upload_av_enabled: bool = False
+    upload_av_fail_closed: Optional[bool] = None  # None => is_production
+    clamav_host: str = "clamav"
+    clamav_port: int = 3310
+    clamav_timeout_seconds: float = 60.0
+    # Audio transcription model served through OpenRouter (input_audio chat
+    # completions). Only used when llm_provider="openrouter". Voxtral Small:
+    # Google models (the previous default, gemini-2.5-flash) are restricted on
+    # our OpenRouter account for now.
+    stt_model: str = "mistralai/voxtral-small-24b-2507"
 
     # --- chunking / ingestion ---
     # Legal docs use boundary-based parents (whole articles) with alinéa-based
@@ -438,7 +491,7 @@ class Settings(BaseSettings):
     # Defaults preserve the previous hardcoded behavior exactly.
     # planner agent
     planner_max_expansion_tasks: int = 3  # cap on terminology-expansion keyword tasks per plan
-    planner_max_sub_question_tasks: int = 4  # cap on sub-question keyword tasks (doubles as retrieval branch budget: each branch is ~30-60s of embed/rerank time)
+    planner_max_sub_question_tasks: int = 3  # cap on sub-question keyword tasks (doubles as retrieval branch budget: each branch is ~30-60s of embed/rerank time)
     # response generator / confidence
     answer_llm_timeout_seconds: float = 300.0
     # Legal answers must never be truncated. The provider caps reasoning
@@ -465,7 +518,7 @@ class Settings(BaseSettings):
     temporal_conflict_penalty: float = 0.5  # temporal confidence while conflicts are unresolved
     temporal_undated_penalty: float = 0.6  # temporal confidence for time-sensitive plans backed by undated sources
     # reasoning agent
-    reasoning_max_excerpt_chars: int = 2000  # per-chunk char cap in the reasoning evidence digest
+    reasoning_max_excerpt_chars: int = 1200  # per-chunk char cap in the reasoning evidence digest
     # coverage auditor / claim verification
     coverage_term_min_length: int = 4  # min length of a discriminative coverage term
     coverage_term_match_ratio: float = 0.5  # fraction of a question's terms one text must carry to cover it
@@ -477,7 +530,8 @@ class Settings(BaseSettings):
     # heuristic-supported claims against their cited excerpt to catch statements
     # the source does not explicitly establish (e.g. a provision applied to a
     # legal mechanism it does not govern). Skipped for the mock provider.
-    claim_llm_refinement_enabled: bool = True
+    # Off by default (latency/cost); enable per deployment when needed.
+    claim_llm_refinement_enabled: bool = False
     claim_llm_refinement_max_claims: int = 15  # cap on claims refined per answer (cost bound)
     # conflict resolver / context agent
     conflict_prefix_chars: int = 80  # identical-content prefix length compared before declaring a contradiction

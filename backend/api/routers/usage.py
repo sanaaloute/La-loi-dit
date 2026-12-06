@@ -26,7 +26,6 @@ async def usage_me(
     tier = user.tier or "gratuit"
     config = catalog.get_tier(tier, settings=ctx.settings)
     token_budget = config.get("daily_token_budget", 0)
-    request_budget = config.get("daily_request_budget", 0)
 
     history: list[dict[str, Any]] = []
     if user.user_id and ctx.user_store is not None:
@@ -61,10 +60,8 @@ async def usage_me(
         "tier": tier,
         "daily_budget": token_budget,
         "daily_token_budget": token_budget,
-        "daily_request_budget": request_budget,
         "today": today,
         "remaining_tokens": max(0, token_budget - tokens_used),
-        "remaining_requests": max(0, request_budget - today["requests"]),
         "credits": credits,
         "history": history,
     }

@@ -123,8 +123,7 @@ usage = Table(
     Column("credits", Float, default=0.0),
 )
 
-# Key-value store for admin-adjustable settings (e.g. the "daily_budgets"
-# override consumed by backend.core.catalog). Text values: JSON when
+# Key-value store for admin-adjustable settings. Text values: JSON when
 # structured data is needed.
 app_settings = Table(
     "app_settings",
@@ -239,6 +238,24 @@ payments = Table(
     Column("paid_at", String(64), default=""),
 )
 
+# Chat attachments (pro/cabinet): extracted text of uploaded documents, images
+# and audio, session-scoped and short-lived (TTL cleanup in chat router).
+chat_attachments = Table(
+    "chat_attachments",
+    metadata,
+    Column("id", String(64), primary_key=True),
+    Column("user_id", String(64), index=True),
+    Column("name", String(500), default=""),
+    Column("kind", String(32), default=""),  # document | image | audio
+    Column("mime", String(128), default=""),
+    Column("size_bytes", Integer, default=0),
+    Column("status", String(32), default="ready"),  # ready | error
+    Column("error", Text, default=""),
+    Column("text", Text, default=""),
+    Column("char_count", Integer, default=0),
+    Column("created_at", String(64), index=True),
+)
+
 TABLES = {
     "users": users,
     "workspaces": workspaces,
@@ -251,4 +268,5 @@ TABLES = {
     "user_dossiers": user_dossiers,
     "dossier_folders": dossier_folders,
     "payments": payments,
+    "chat_attachments": chat_attachments,
 }

@@ -43,10 +43,16 @@ list above is the exact compiled pipeline.
 
 ## Fixed role models
 
-Production LLM calls use the private Afrikia provider (OpenAI-compatible,
+Local development LLM calls use the private Afrikia provider (OpenAI-compatible,
 bearer key `AFRIKIA_API_KEY`; base URL `https://afrikia.neobytech.net/v1`, or
 the local gateway `http://127.0.0.1:4010/v1` when the backend runs on the same
-machine as the provider) with server-fixed assignments per role — models are
+machine as the provider). Production uses OpenRouter
+(`LEGAL_AI_LLM_PROVIDER=openrouter`): per-tier role lineups come from
+`TIER_ROLE_MODELS` in `backend/core/llm.py` — currently **DeepSeek v4 Flash for
+every role on every tier**, because OpenAI/Google/Anthropic models are
+restricted on our OpenRouter account (Claude returns as the Cabinet synthesis
+once the restriction lifts). The Afrikia lineup below stays the dev default,
+with server-fixed assignments per role — models are
 placed on their measured strengths, not uniformly:
 **Nemotron 3 Nano** (`nemotron-3-nano`) for reasoning/reflection (analysis
 role) and all user-facing synthesis, with reasoning ON — its
@@ -64,7 +70,8 @@ the server-side reasoning cap; `scripts/benchmark_role_models.py` validates
 the assignment.
 Users cannot select models, and environment role overrides or runtime catalog
 changes cannot replace these assignments. There is no external chat failover;
-daily quotas and anti-abuse rate limits still cover all role calls. The
+the daily token ceiling and anti-abuse rate limits still cover all role calls, and
+monthly AI credits cap usage per subscription tier. The
 `mock` provider is reserved for deterministic tests/development.
 
 `ROLE_MODEL_CONFIGS` (`backend/core/llm.py`) is the single source for model IDs

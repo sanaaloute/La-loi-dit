@@ -106,22 +106,45 @@ async def upload_document(
     upload_dir = settings.ensure_data_dir() / "uploads"
     upload_dir.mkdir(parents=True, exist_ok=True)
 
+    try:
+        from backend.ingestion.pipeline import SUPPORTED_EXTENSIONS, IngestionPipeline
+    except ImportError as exc:
+        raise HTTPException(status_code=503, detail="ingestion subsystem unavailable") from exc
+
+    extension = "." + (file.filename or "").rsplit(".", 1)[-1].lower() if "." in (file.filename or "") else ""
+    if extension not in SUPPORTED_EXTENSIONS:
+        raise HTTPException(
+            status_code=415,
+            detail=f"Format non pris en charge ({extension or 'inconnu'}). "
+            f"Formats acceptés : {sorted(SUPPORTED_EXTENSIONS)}.",
+        )
+
     document_id = uuid.uuid4().hex
     safe_name = _SAFE_NAME.sub("_", file.filename or "document")
     dest = upload_dir / f"{document_id}_{safe_name}"
-    content = await file.read()
-    if len(content) > max_bytes:
-        raise HTTPException(status_code=413, detail=too_large)
+    from backend.core.upload_security import (
+        UploadRejectedError,
+        UploadScannerUnavailableError,
+        UploadTooLargeError,
+        read_capped,
+        validate_upload,
+    )
+
+    try:
+        content = await read_capped(file, max_bytes)
+    except UploadTooLargeError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    try:
+        await validate_upload(content, extension, settings)
+    except UploadRejectedError as exc:
+        raise HTTPException(status_code=415, detail=str(exc)) from exc
+    except UploadScannerUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     dest.write_bytes(content)
     logger.info(
         "document uploaded",
         extra={"document_id": document_id, "file_name": safe_name, "bytes": len(content), "user": user.sub},
     )
-
-    try:
-        from backend.ingestion.pipeline import IngestionPipeline
-    except ImportError as exc:
-        raise HTTPException(status_code=503, detail="ingestion subsystem unavailable") from exc
 
     metadata: dict[str, Any] = {
         "document_id": document_id,
@@ -130,7 +153,16 @@ async def upload_document(
         "uploaded_by": user.sub,
     }
     pipeline = IngestionPipeline(ctx)
-    return await pipeline.ingest_path(dest, **metadata)
+    try:
+        return await pipeline.ingest_path(dest, **metadata)
+    except Exception:
+        # Parity with the admin upload path: a file whose ingestion failed
+        # must not linger on disk.
+        try:
+            dest.unlink()
+        except OSError:
+            pass
+        raise
 
 
 @router.get("/{document_id}")

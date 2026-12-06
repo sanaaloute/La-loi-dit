@@ -51,7 +51,31 @@ def test_refresh_with_refresh_token_returns_new_access_token(auth_client):
     assert res.status_code == 200, res.text
     data = res.json()
     assert data["access_token"] != tokens["access_token"]
-    assert data["refresh_token"] == tokens["refresh_token"]
+    # Refresh tokens rotate on every use: the response carries a NEW one.
+    assert data["refresh_token"] != tokens["refresh_token"]
+
+
+def test_refresh_replayed_old_token_is_rejected(auth_client):
+    """A stolen refresh token becomes useless once the real client rotated."""
+    tokens = _login(auth_client)
+    first = auth_client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": tokens["refresh_token"]},
+    )
+    assert first.status_code == 200, first.text
+
+    replay = auth_client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": tokens["refresh_token"]},
+    )
+    assert replay.status_code == 401
+
+    # The rotated token remains usable (the session survives rotation).
+    second = auth_client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": first.json()["refresh_token"]},
+    )
+    assert second.status_code == 200, second.text
 
 
 def test_refresh_with_invalid_token_returns_401(auth_client):

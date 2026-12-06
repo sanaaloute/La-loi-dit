@@ -390,10 +390,15 @@ class MemoryRecord(BaseModel):
 class ChatRequest(BaseModel):
     query: str
     session_id: Optional[str] = None
+    # DEPRECATED: ignored for authenticated callers — the turn identity always
+    # comes from the JWT. Still honoured for anonymous (dev) chats whose
+    # history is ephemeral and unlistable. Remove once clients stop sending it.
     user_id: Optional[str] = None
     language: Optional[str] = None
     scenario_date: Optional[date] = None
     model: Optional[str] = None  # catalog model id (None = shared default)
+    # Chat attachments (pro/cabinet): ids from POST /chat/attachments.
+    attachment_ids: list[str] = Field(default_factory=list)
 
 
 class ChatResponse(BaseModel):

@@ -23,8 +23,11 @@ CREDIT_VALUE_USD = 0.01
 
 #: USD per 1M tokens (input, output) by bare model id (no provider prefix).
 MODEL_PRICES_PER_MTOK: dict[str, tuple[float, float]] = {
+    # Cabinet frontier synthesis once the account restriction on
+    # OpenAI/Google/Anthropic models lifts (also the DEFAULT fallback below).
     "anthropic/claude-sonnet-4.5": (3.15, 15.75),
-    "deepseek/deepseek-chat-v3.1": (0.2625, 1.0),
+    # Current lineup on every tier (OpenRouter-restriction fallback).
+    "deepseek/deepseek-v4-flash": (0.0945, 0.189),
 }
 
 #: Unknown models are billed at frontier prices: never under-charge when a new

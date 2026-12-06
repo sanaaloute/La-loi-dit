@@ -143,8 +143,12 @@ def _ocr_images_paddleocr(
 
     settings = get_settings()
     if timeout is None:
-        # Base budget for engine start + a per-page allowance (CPU OCR).
-        timeout = settings.ocr_subprocess_timeout_seconds + 30 * len(image_paths)
+        # Base budget for engine start + a per-page allowance (CPU OCR),
+        # clamped so a crafted many-page document cannot pin a CPU for hours.
+        timeout = min(
+            settings.ocr_subprocess_timeout_seconds + 30 * len(image_paths),
+            settings.ocr_max_timeout_seconds,
+        )
     manifest_path: Optional[Path] = None
     out_path: Optional[Path] = None
     try:

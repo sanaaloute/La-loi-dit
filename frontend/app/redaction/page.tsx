@@ -215,7 +215,7 @@ export default function RedactionPage() {
   }
 
   return (
-    <AppShell disclaimer="Avertissement : les documents générés sont des aides à la rédaction. Ils ne constituent pas un conseil juridique.">
+    <AppShell>
       {!token ? (
         <GatePanel body="La rédaction de documents nécessite un compte. Connectez-vous depuis l'icône de compte en haut à droite." />
       ) : loadError ? (

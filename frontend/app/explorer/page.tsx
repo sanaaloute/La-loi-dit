@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
+  Bell,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -21,17 +22,20 @@ import {
   ApiError,
   getArticle,
   getSourceContent,
+  listFreshnessEvents,
   listSourceArticles,
   listSources,
   searchCorpus,
   type ArticleIndexEntry,
   type ArticleLookupResponse,
   type EvidenceChunk,
+  type FreshnessEvent,
   type SourceContent,
   type SourceListItem,
 } from "@/lib/api";
-import { formatLongDate } from "@/lib/dates";
+import { formatLongDate, relativeDate } from "@/lib/dates";
 import { displayDocName } from "@/lib/docNames";
+import { isLegalTextEvent } from "@/lib/veille";
 
 // ---------------------------------------------------------------------------
 // Display vocabularies (same French labels as the admin ingestion form and
@@ -83,6 +87,9 @@ const SEARCH_TOP_K = 24;
 const SECTION_PREVIEW = 8;
 /** Cards per page when a single category is selected. */
 const PAGE_SIZE = 24;
+/** Veille card: legal-text publications detected in the last 3 months. */
+const VEILLE_WINDOW_MS = 90 * 24 * 3600 * 1000;
+const VEILLE_ROWS = 6;
 
 /** publication_date can be date-only ("YYYY-MM-DD"): anchor it at noon UTC
  * so it never rolls back a day in negative-offset timezones. */
@@ -172,6 +179,8 @@ export default function ExplorerPage() {
   const [searchResults, setSearchResults] = useState<EvidenceChunk[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  /** Veille: legal-text publications detected on the official sources. */
+  const [events, setEvents] = useState<FreshnessEvent[] | null>(null);
 
   /** "" = overview of every category; otherwise a folder key ("bf", …). */
   const [category, setCategory] = useState("");
@@ -193,6 +202,9 @@ export default function ExplorerPage() {
   const [contentLoading, setContentLoading] = useState(false);
   /** Mobile only: user tapped back from the full-text reader to the index. */
   const [contentDismissed, setContentDismissed] = useState(false);
+  /** "Aller à l'article" quick-jump input in the article index. */
+  const [jumpInput, setJumpInput] = useState("");
+  const [jumpError, setJumpError] = useState<string | null>(null);
 
   // Sources load once the session is known.
   useEffect(() => {
@@ -207,6 +219,11 @@ export default function ExplorerPage() {
           setLoadError(err instanceof Error ? err.message : "Une erreur est survenue.");
         }
       });
+    listFreshnessEvents(100, token)
+      .then((rows) => {
+        if (!cancelled) setEvents(rows.filter(isLegalTextEvent));
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -263,6 +280,17 @@ export default function ExplorerPage() {
     }));
   }, [sources]);
 
+  /** Veille: legal-text publications detected in the last 3 months. */
+  const recentEvents = useMemo(() => {
+    const cutoff = Date.now() - VEILLE_WINDOW_MS;
+    return (events ?? [])
+      .filter((ev) => {
+        const t = Date.parse(ev.detected_at);
+        return !Number.isNaN(t) && t >= cutoff;
+      })
+      .slice(0, VEILLE_ROWS);
+  }, [events]);
+
   function selectCategory(next: string) {
     setCategory(next);
     setPage(1);
@@ -299,6 +327,8 @@ export default function ExplorerPage() {
     setDocContent(null);
     setContentLoading(false);
     setContentDismissed(false);
+    setJumpInput("");
+    setJumpError(null);
     setArticlesLoading(true);
     listSourceArticles(doc.document_id, token)
       .then((entries) => {
@@ -328,11 +358,27 @@ export default function ExplorerPage() {
     setLooseChunk(null);
     setDocContent(null);
     setContentDismissed(false);
+    setJumpInput("");
+    setJumpError(null);
   }
 
   function openArticle(article: string) {
     if (!selectedDoc) return;
     loadArticle(selectedDoc.document_id, article);
+  }
+
+  /** "Aller à l'article": exact (case-insensitive) match on the loaded index. */
+  function jumpToArticle() {
+    const target = jumpInput.trim();
+    if (!target || !selectedDoc || !articles) return;
+    const entry = articles.find((a) => a.article.toLowerCase() === target.toLowerCase());
+    if (!entry) {
+      setJumpError(`Article ${target} introuvable dans ce document.`);
+      return;
+    }
+    setJumpError(null);
+    setJumpInput("");
+    openArticle(entry.article);
   }
 
   function openSearchHit(chunk: EvidenceChunk) {
@@ -392,7 +438,7 @@ export default function ExplorerPage() {
     : [];
 
   return (
-    <AppShell disclaimer="Textes indexés à titre informatif — seule la version publiée au Journal officiel fait foi.">
+    <AppShell>
       {!token ? (
         <GatePanel body="L'exploration du corpus nécessite un compte. Connectez-vous depuis l'icône de compte en haut à droite." />
       ) : loadError ? (
@@ -476,6 +522,44 @@ export default function ExplorerPage() {
             </>
           ) : (
             <>
+              {/* Veille: recent publications on the official sources */}
+              {recentEvents.length > 0 && (
+                <section className="mb-6 rounded-2xl border border-gray-200 bg-white p-4 shadow-panel sm:p-5">
+                  <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-gray-900">
+                    <Bell className="h-4 w-4 text-gold" />
+                    Nouveautés récentes
+                    <span className="text-xs font-normal text-gray-400">3 derniers mois</span>
+                  </h2>
+                  <ul className="divide-y divide-gray-100">
+                    {recentEvents.map((ev, i) => (
+                      <li key={`${ev.source_name}-${ev.detected_at}-${i}`}>
+                        <a
+                          href={ev.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="group flex items-start gap-3 py-2.5"
+                        >
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-medium text-gray-900">
+                              {ev.source_name}
+                            </span>
+                            {ev.detail && (
+                              <span className="mt-0.5 block text-xs leading-relaxed text-gray-500">
+                                {ev.detail}
+                              </span>
+                            )}
+                            <span className="mt-1 block text-[11px] text-gray-400">
+                              {relativeDate(ev.detected_at)}
+                            </span>
+                          </span>
+                          <ExternalLink className="mt-1 h-3.5 w-3.5 shrink-0 text-gray-300 transition-colors group-hover:text-accent" />
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
               {/* Category chips */}
               <div className="mb-6 flex flex-wrap items-center gap-2">
                 <button
@@ -660,6 +744,27 @@ export default function ExplorerPage() {
               )
             ) : (
               <div className="space-y-1.5">
+                {/* Quick jump to a specific article */}
+                <div className="mb-3">
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+                    <input
+                      type="text"
+                      value={jumpInput}
+                      onChange={(e) => {
+                        setJumpInput(e.target.value);
+                        setJumpError(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") jumpToArticle();
+                      }}
+                      placeholder="Aller à l'article…"
+                      aria-label="Aller à l'article"
+                      className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-8 pr-3 text-xs text-gray-900 placeholder:text-gray-400 focus:border-accent/60 focus:outline-none"
+                    />
+                  </div>
+                  {jumpError && <p className="mt-1 px-1 text-[11px] text-red-700">{jumpError}</p>}
+                </div>
                 {articles.map((entry) => {
                   const active = selectedArticle === entry.article;
                   return (

@@ -101,14 +101,6 @@ export default function ComptePage() {
   }
 
   const consumed = usage ? usage.today.tokens_in + usage.today.tokens_out : 0;
-  const budget = usage?.daily_budget ?? 0;
-  const pct = budget > 0 ? Math.min(100, (consumed / budget) * 100) : 0;
-  const barClass =
-    pct >= 100
-      ? "bg-red-700"
-      : pct > 80
-        ? "bg-warn-border"
-        : "bg-accent";
 
   const credits = usage?.credits;
   const creditsBalance = credits?.balance ?? null;
@@ -129,7 +121,7 @@ export default function ComptePage() {
   const labelEvery = Math.max(1, Math.ceil(days.length / 6));
 
   return (
-    <AppShell disclaimer="Les compteurs sont remis à zéro chaque jour à minuit (UTC).">
+    <AppShell>
       {!token ? (
         <GatePanel body="Connectez-vous pour consulter votre profil et votre usage." />
       ) : error ? (
@@ -286,34 +278,13 @@ export default function ComptePage() {
                 <span className="h-1.5 w-1.5 rounded-full bg-accent" />
                 Consommation du jour
               </h2>
-              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-                <p className="text-sm text-gray-700">
-                  <span className="text-lg font-semibold text-gray-900">{formatNumber(consumed)}</span>
-                  {budget > 0 ? ` / ${formatNumber(budget)} tokens` : " tokens (illimité)"}
-                </p>
-                <p className="text-xs text-gray-500">
-                  {budget > 0 ? `${formatNumber(usage.remaining_tokens)} tokens restants — ` : ""}
-                  {formatNumber(usage.today.requests)}
-                  {usage.daily_request_budget > 0
-                    ? ` / ${formatNumber(usage.daily_request_budget)} requêtes`
-                    : " requêtes (illimitées)"}
-                  {usage.daily_request_budget > 0
-                    ? ` — ${formatNumber(usage.remaining_requests)} restantes`
-                    : ""}
-                </p>
-              </div>
-              <div className="h-2.5 overflow-hidden rounded-full bg-gray-100">
-                <div
-                  className={`h-full rounded-full transition-all ${barClass}`}
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
-              {(pct >= 100 ||
-                (usage.daily_request_budget > 0 && usage.today.requests >= usage.daily_request_budget)) && (
-                <p className="mt-2 text-xs text-red-700">
-                  Quota journalier atteint — réessayez demain.
-                </p>
-              )}
+              <p className="text-sm text-gray-700">
+                <span className="text-lg font-semibold text-gray-900">{formatNumber(consumed)}</span>
+                {" tokens"}
+              </p>
+              <p className="mt-1 text-xs text-gray-500">
+                {formatNumber(usage.today.requests)} requêtes aujourd&apos;hui
+              </p>
             </section>
 
             {/* 30-day history */}

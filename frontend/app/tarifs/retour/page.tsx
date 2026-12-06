@@ -74,7 +74,7 @@ export default function RetourPaiementPage() {
   }, [token]);
 
   return (
-    <AppShell disclaimer="Paiement sécurisé par YengaPay.">
+    <AppShell>
       {!token ? (
         <GatePanel body="Connectez-vous pour vérifier l'état de votre paiement." />
       ) : state.kind === "loading" ? (

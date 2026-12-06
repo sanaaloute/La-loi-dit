@@ -25,6 +25,7 @@ volumes:
   etcd-data:
   minio-data:
   milvus-data:
+  clamav-data:
 
 services:
   api:
@@ -38,10 +39,11 @@ services:
     image: legal-ai-burkina:latest
     # Multi-worker uvicorn (default 2; override with LEGAL_AI_WEB_WORKERS).
     command: uvicorn backend.api.main:app --host 0.0.0.0 --port 8000 --workers ${LEGAL_AI_WEB_WORKERS}
-    # Configuration comes from `.env` (env_file) — the ONLY source of truth.
-    # The one exception below: DATABASE_URL is assembled here from the
-    # POSTGRES_* credentials in `.env` so the password lives in exactly one
-    # place. Do not add other values to this block.
+    # Configuration comes from `.env` (env_file) for secrets, per-machine
+    # wiring and deployment knobs; stable tuning defaults live in
+    # backend/core/config.py. The one exception below: DATABASE_URL is
+    # assembled here from the POSTGRES_* credentials in `.env` so the
+    # password lives in exactly one place.
     env_file: .env
     environment:
       LEGAL_AI_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
@@ -167,6 +169,24 @@ services:
     depends_on:
       - etcd
       - minio
+    restart: unless-stopped
+    networks: [legal-net]
+
+  # --- ClamAV: upload malware scanning (optional) ---
+  # Enable with LEGAL_AI_UPLOAD_AV_ENABLED=true once this service is healthy.
+  # The api reaches clamd at clamav:3310 over legal-net; no host ports. The
+  # first boot downloads the virus database (~300 MB) into the volume.
+  clamav:
+    image: clamav/clamav:stable
+    mem_limit: 1g
+    volumes:
+      - clamav-data:/var/lib/clamav
+    healthcheck:
+      test: ["CMD-SHELL", "echo PING | nc localhost 3310 | grep -q PONG"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 120s
     restart: unless-stopped
     networks: [legal-net]
 

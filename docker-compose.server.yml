@@ -45,6 +45,13 @@ services:
   redis:
     mem_limit: 128m
 
+  # ClamAV (upload malware scanning): ~1 GB RSS with the signature DB loaded.
+  # Budget it explicitly so the small VM stays inside its ~4 GB envelope; the
+  # api only talks to it when LEGAL_AI_UPLOAD_AV_ENABLED=true.
+  clamav:
+    mem_limit: 1g
+    mem_reservation: 512m
+
   # Cloudflare Tunnel (remotely-managed tunnel "yawoto-vm" in the Zero Trust
   # dashboard). Reaches the api inside the compose network as http://api:8000 —
   # no open host ports, no nginx/certbot. Public hostnames are configured in

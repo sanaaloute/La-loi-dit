@@ -1,0 +1,38 @@
+version: 2
+updates:
+  # Python backend (requirements.txt + pyproject.toml)
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+    groups:
+      parsing:
+        patterns:
+          - "pymupdf"
+          - "pypdf"
+          - "python-docx"
+          - "openpyxl"
+          - "pillow"
+          - "lxml"
+          - "beautifulsoup4"
+
+  # Web frontend
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+
+  # Mobile app
+  - package-ecosystem: "npm"
+    directory: "/mobile"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+
+  # GitHub Actions themselves
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

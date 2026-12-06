@@ -1,7 +1,7 @@
 // Mes dossiers: case folders grouping personal documents (PDF/DOCX/TXT/MD)
 // for AI analysis. Three-level in-screen flow (mirrors the Explorer pattern):
-//   1. folder list + unfiled documents + upload
-//   2. folder detail: documents + case analysis (documents + legal corpus)
+//   1. folder cards with search/filter + "Nouveau dossier" modal
+//   2. folder detail: document upload + case analysis (documents + legal corpus)
 //   3. document detail: Q&A grounded on the document + extracted text
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
@@ -9,6 +9,7 @@ import {
   Alert,
   FlatList,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -86,6 +87,12 @@ export default function DossiersScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [uploadingName, setUploadingName] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  // Search + filters over the folder cards.
+  const [folderQuery, setFolderQuery] = useState("");
+  const [dateFilter, setDateFilter] = useState<"all" | "7d" | "30d">("all");
+  const [contentFilter, setContentFilter] = useState<"all" | "docs" | "empty">("all");
+  // "Nouveau dossier" modal.
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [creating, setCreating] = useState(false);
 
@@ -160,9 +167,11 @@ export default function DossiersScreen() {
     if (!name || creating) return;
     setCreating(true);
     try {
-      await createFolder(name, "");
+      const folder = await createFolder(name, "");
       setNewFolderName("");
+      setNewFolderOpen(false);
       reload();
+      openFolder(folder);
     } catch (err) {
       Alert.alert("Création impossible", err instanceof Error ? err.message : "");
     } finally {
@@ -263,7 +272,7 @@ export default function DossiersScreen() {
     setAsking(true);
     setQuestion("");
     if (selectedFolder) {
-      setFolderExchanges((prev) => [{ id, question: q, result: null, error: null }, ...prev]);
+      setFolderExchanges((prev) => [...prev, { id, question: q, result: null, error: null }]);
       analyzeFolder(selectedFolder.id, q, analysisMode)
         .then((res) => {
           setFolderExchanges((prev) =>
@@ -284,8 +293,8 @@ export default function DossiersScreen() {
     }
     if (!selected) return;
     setExchanges((prev) => [
-      { id, question: q, answer: null, truncated: false, error: null },
       ...prev,
+      { id, question: q, answer: null, truncated: false, error: null },
     ]);
     analyzeDossier(selected.id, q)
       .then((res) => {
@@ -325,9 +334,29 @@ export default function DossiersScreen() {
     : [];
   const unfiledDocs = (dossiers ?? []).filter((d) => !d.folder_id);
 
+  // Folder cards after the search text + date/content filters.
+  const filteredFolders = useMemo(() => {
+    const q = folderQuery.trim().toLowerCase();
+    const now = Date.now();
+    return (folders ?? []).filter((f) => {
+      if (q && !f.name.toLowerCase().includes(q)) return false;
+      if (dateFilter !== "all") {
+        const days = dateFilter === "7d" ? 7 : 30;
+        const created = Date.parse(f.created_at);
+        if (Number.isNaN(created) || now - created > days * 24 * 3600 * 1000) return false;
+      }
+      if (contentFilter === "docs" && f.document_count === 0) return false;
+      if (contentFilter === "empty" && f.document_count > 0) return false;
+      return true;
+    });
+  }, [folders, folderQuery, dateFilter, contentFilter]);
+
+  const filtersActive =
+    folderQuery.trim().length > 0 || dateFilter !== "all" || contentFilter !== "all";
+
   function renderDocRow(item: Dossier) {
     return (
-      <Pressable onPress={() => openDossier(item)} style={styles.docRow}>
+      <Pressable key={item.id} onPress={() => openDossier(item)} style={styles.docRow}>
         <View style={styles.extBadge}>
           <Text style={styles.extBadgeText}>{extLabel(item)}</Text>
         </View>
@@ -374,15 +403,24 @@ export default function DossiersScreen() {
       {uploadingName ? (
         <>
           <ActivityIndicator color={colors.accent} />
-          <Text style={styles.uploadText}>Envoi et lecture de « {uploadingName} »…</Text>
+          <View style={styles.uploadTextBlock}>
+            <Text style={styles.uploadTitle}>Envoi et lecture…</Text>
+            <Text style={styles.uploadHint} numberOfLines={1}>
+              « {uploadingName} »
+            </Text>
+          </View>
         </>
       ) : (
         <>
-          <Ionicons name="cloud-upload-outline" size={28} color={colors.gold} />
-          <Text style={styles.uploadTitle}>Ajouter un document</Text>
-          <Text style={styles.uploadHint}>
-            PDF, DOCX, TXT ou MD{selectedFolder ? ` — classé dans « ${selectedFolder.name} »` : ""}
-          </Text>
+          <View style={styles.uploadIconWrap}>
+            <Ionicons name="cloud-upload-outline" size={20} color={colors.gold} />
+          </View>
+          <View style={styles.uploadTextBlock}>
+            <Text style={styles.uploadTitle}>Ajouter un document</Text>
+            <Text style={styles.uploadHint}>
+              PDF, DOCX, TXT ou MD{selectedFolder ? ` — classé dans « ${selectedFolder.name} »` : ""}
+            </Text>
+          </View>
         </>
       )}
     </Pressable>
@@ -409,7 +447,6 @@ export default function DossiersScreen() {
         >
           <FlatList
             data={exchanges}
-            inverted
             keyExtractor={(ex) => ex.id}
             contentContainerStyle={styles.thread}
             keyboardShouldPersistTaps="handled"
@@ -588,14 +625,13 @@ export default function DossiersScreen() {
         >
           <FlatList
             data={folderExchanges}
-            inverted
             keyExtractor={(ex) => ex.id}
             contentContainerStyle={styles.thread}
             keyboardShouldPersistTaps="handled"
             ListHeaderComponent={
               <View>
                 <Text style={styles.sectionTitle}>
-                  {folderDocs.length} document{folderDocs.length > 1 ? "s" : ""} dans ce dossier
+                  Pièces du dossier ({folderDocs.length})
                 </Text>
                 {uploadCard}
                 {uploadError && (
@@ -609,27 +645,32 @@ export default function DossiersScreen() {
                 <View style={styles.modeRow}>
                   <Pressable
                     onPress={() => setAnalysisMode("case")}
-                    style={[styles.modeChip, analysisMode === "case" && styles.modeChipActive]}
+                    style={[styles.modeSegment, analysisMode === "case" && styles.modeSegmentActive]}
                   >
                     <Ionicons
                       name="scale-outline"
-                      size={12}
+                      size={13}
                       color={analysisMode === "case" ? colors.surfaceElevated : colors.muted}
                     />
                     <Text
-                      style={[styles.modeChipText, analysisMode === "case" && styles.modeChipTextActive]}
+                      style={[styles.modeSegmentText, analysisMode === "case" && styles.modeSegmentTextActive]}
                     >
-                      Analyse complète (documents + loi)
+                      Documents + loi
                     </Text>
                   </Pressable>
                   <Pressable
                     onPress={() => setAnalysisMode("documents")}
-                    style={[styles.modeChip, analysisMode === "documents" && styles.modeChipActive]}
+                    style={[styles.modeSegment, analysisMode === "documents" && styles.modeSegmentActive]}
                   >
+                    <Ionicons
+                      name="document-text-outline"
+                      size={13}
+                      color={analysisMode === "documents" ? colors.surfaceElevated : colors.muted}
+                    />
                     <Text
                       style={[
-                        styles.modeChipText,
-                        analysisMode === "documents" && styles.modeChipTextActive,
+                        styles.modeSegmentText,
+                        analysisMode === "documents" && styles.modeSegmentTextActive,
                       ]}
                     >
                       Documents seuls
@@ -718,7 +759,7 @@ export default function DossiersScreen() {
   }
 
   // -------------------------------------------------------------------------
-  // Level 1 — folder list + unfiled documents + upload
+  // Level 1 — folder cards with search/filter + "Nouveau dossier" modal
   // -------------------------------------------------------------------------
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -739,69 +780,125 @@ export default function DossiersScreen() {
               Créez un dossier par affaire, déposez vos pièces, et Yawoto analyse votre cas à la
               lumière de la loi.
             </Text>
-            {/* New folder */}
-            <View style={styles.newFolderRow}>
+
+            {/* Nouveau dossier */}
+            <Pressable
+              onPress={() => setNewFolderOpen(true)}
+              style={styles.newCaseButton}
+              accessibilityRole="button"
+              accessibilityLabel="Créer un nouveau dossier"
+            >
+              <Ionicons name="add-circle-outline" size={18} color={colors.gold} />
+              <Text style={styles.newCaseButtonText}>Nouveau dossier</Text>
+            </Pressable>
+
+            {/* Search */}
+            <View style={styles.searchRow}>
+              <Ionicons name="search" size={15} color={colors.faint} />
               <TextInput
-                value={newFolderName}
-                onChangeText={setNewFolderName}
-                placeholder="Nouveau dossier (ex. : Litige bail Kaboré)…"
+                value={folderQuery}
+                onChangeText={setFolderQuery}
+                placeholder="Rechercher un dossier…"
                 placeholderTextColor={colors.faint}
-                style={styles.newFolderInput}
-                onSubmitEditing={() => void handleCreateFolder()}
-                returnKeyType="done"
+                autoCapitalize="none"
+                autoCorrect={false}
+                returnKeyType="search"
+                style={styles.searchInput}
               />
-              <Pressable
-                onPress={() => void handleCreateFolder()}
-                disabled={creating || !newFolderName.trim()}
-                style={[styles.newFolderButton, (creating || !newFolderName.trim()) && styles.sendButtonDisabled]}
-                accessibilityLabel="Créer le dossier"
-              >
-                {creating ? (
-                  <ActivityIndicator size="small" color={colors.gold} />
-                ) : (
-                  <Ionicons name="add" size={20} color={colors.gold} />
-                )}
-              </Pressable>
-            </View>
-            {/* Folders */}
-            {(folders ?? []).map((folder) => (
-              <Pressable key={folder.id} onPress={() => openFolder(folder)} style={styles.folderRow}>
-                <View style={styles.folderBadge}>
-                  <Ionicons name="folder-open" size={18} color={colors.gold} />
-                </View>
-                <View style={styles.docTextBlock}>
-                  <Text style={styles.docTitle} numberOfLines={2}>
-                    {folder.name}
-                  </Text>
-                  <Text style={styles.docMeta}>
-                    {folder.document_count} document{folder.document_count > 1 ? "s" : ""} —{" "}
-                    {relativeDate(folder.created_at)}
-                  </Text>
-                </View>
-                <Pressable
-                  onPress={() => confirmDeleteFolder(folder)}
-                  style={styles.deleteButton}
-                  accessibilityLabel={`Supprimer le dossier ${folder.name}`}
-                >
-                  <Ionicons name="trash-outline" size={16} color={colors.faint} />
+              {folderQuery.length > 0 && (
+                <Pressable onPress={() => setFolderQuery("")} accessibilityLabel="Effacer la recherche">
+                  <Ionicons name="close-circle" size={15} color={colors.faint} />
                 </Pressable>
-                <Ionicons name="chevron-forward" size={14} color={colors.faint} />
-              </Pressable>
-            ))}
-            {uploadCard}
-            {uploadError && (
-              <View style={styles.errorBanner}>
-                <Ionicons name="alert-circle-outline" size={16} color={colors.danger} />
-                <Text style={styles.errorBannerText}>{uploadError}</Text>
+              )}
+            </View>
+
+            {/* Filters */}
+            <View style={styles.filterRow}>
+              {(
+                [
+                  { key: "all", label: "Toutes dates" },
+                  { key: "7d", label: "7 derniers jours" },
+                  { key: "30d", label: "30 derniers jours" },
+                ] as const
+              ).map((opt) => (
+                <Pressable
+                  key={opt.key}
+                  onPress={() => setDateFilter(opt.key)}
+                  style={[styles.filterChip, dateFilter === opt.key && styles.filterChipActive]}
+                >
+                  <Text
+                    style={[styles.filterChipText, dateFilter === opt.key && styles.filterChipTextActive]}
+                  >
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <View style={styles.filterRow}>
+              {(
+                [
+                  { key: "all", label: "Tous" },
+                  { key: "docs", label: "Avec documents" },
+                  { key: "empty", label: "Vides" },
+                ] as const
+              ).map((opt) => (
+                <Pressable
+                  key={opt.key}
+                  onPress={() => setContentFilter(opt.key)}
+                  style={[styles.filterChip, contentFilter === opt.key && styles.filterChipActive]}
+                >
+                  <Text
+                    style={[
+                      styles.filterChipText,
+                      contentFilter === opt.key && styles.filterChipTextActive,
+                    ]}
+                  >
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            {/* Folder cards */}
+            {filteredFolders.length === 0 && (folders ?? []).length > 0 ? (
+              <View style={styles.noMatchCard}>
+                <Ionicons name="search" size={24} color={colors.faint} />
+                <Text style={styles.mutedText}>Aucun dossier ne correspond à ces critères.</Text>
               </View>
+            ) : (
+              filteredFolders.map((folder) => (
+                <Pressable key={folder.id} onPress={() => openFolder(folder)} style={styles.folderRow}>
+                  <View style={styles.folderBadge}>
+                    <Ionicons name="folder-open" size={18} color={colors.gold} />
+                  </View>
+                  <View style={styles.docTextBlock}>
+                    <Text style={styles.docTitle} numberOfLines={2}>
+                      {folder.name}
+                    </Text>
+                    <Text style={styles.docMeta}>
+                      {folder.document_count} document{folder.document_count > 1 ? "s" : ""} —{" "}
+                      {relativeDate(folder.created_at)}
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => confirmDeleteFolder(folder)}
+                    style={styles.deleteButton}
+                    accessibilityLabel={`Supprimer le dossier ${folder.name}`}
+                  >
+                    <Ionicons name="trash-outline" size={16} color={colors.faint} />
+                  </Pressable>
+                  <Ionicons name="chevron-forward" size={14} color={colors.faint} />
+                </Pressable>
+              ))
             )}
+
             {unfiledDocs.length > 0 && (
               <Text style={styles.sectionTitle}>Documents non classés</Text>
             )}
           </View>
         }
         ListEmptyComponent={
-          loading || loadError || (folders ?? []).length > 0 ? null : (
+          loading || loadError || (folders ?? []).length > 0 || filtersActive ? null : (
             <View style={styles.emptyCard}>
               <Ionicons name="folder-open-outline" size={32} color={colors.faint} />
               <Text style={styles.emptyTitle}>Aucun dossier</Text>
@@ -824,6 +921,72 @@ export default function DossiersScreen() {
           ) : null
         }
       />
+
+      {/* Nouveau dossier modal */}
+      <Modal
+        visible={newFolderOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!creating) setNewFolderOpen(false);
+        }}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          <Pressable
+            style={styles.modalBackdrop}
+            onPress={() => {
+              if (!creating) setNewFolderOpen(false);
+            }}
+            accessibilityLabel="Fermer"
+          />
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Nouveau dossier</Text>
+            <Text style={styles.modalHint}>
+              Nommez votre affaire (ex. : Litige bail Kaboré). Vous pourrez ensuite y déposer vos
+              pièces.
+            </Text>
+            <TextInput
+              value={newFolderName}
+              onChangeText={setNewFolderName}
+              placeholder="Nom du dossier…"
+              placeholderTextColor={colors.faint}
+              autoFocus
+              style={styles.modalInput}
+              onSubmitEditing={() => void handleCreateFolder()}
+              returnKeyType="done"
+              editable={!creating}
+            />
+            <View style={styles.modalActions}>
+              <Pressable
+                onPress={() => setNewFolderOpen(false)}
+                disabled={creating}
+                style={styles.modalCancel}
+                accessibilityLabel="Annuler"
+              >
+                <Text style={styles.modalCancelText}>Annuler</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => void handleCreateFolder()}
+                disabled={creating || !newFolderName.trim()}
+                style={[
+                  styles.modalCreate,
+                  (creating || !newFolderName.trim()) && styles.sendButtonDisabled,
+                ]}
+                accessibilityLabel="Créer le dossier"
+              >
+                {creating ? (
+                  <ActivityIndicator size="small" color={colors.surfaceElevated} />
+                ) : (
+                  <Text style={styles.modalCreateText}>Créer</Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -872,23 +1035,98 @@ const makeStyles = (colors: ThemeColors) =>
     },
     list: { padding: 12, gap: 6, paddingBottom: 24 },
     uploadCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      borderWidth: 1.5,
+      borderStyle: "dashed",
+      borderColor: colors.border,
+      borderRadius: 14,
+      backgroundColor: colors.surfaceElevated,
+      paddingHorizontal: 14,
+      paddingVertical: 14,
+      marginBottom: 10,
+    },
+    uploadIconWrap: {
+      width: 40,
+      height: 40,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: 10,
+      backgroundColor: colors.goldLight,
+    },
+    uploadTextBlock: { flex: 1 },
+    uploadTitle: { fontSize: 14, fontWeight: "600", color: colors.ink },
+    uploadHint: { fontSize: 11, lineHeight: 15, color: colors.faint, marginTop: 2 },
+    newCaseButton: {
+      flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
       gap: 6,
-      borderWidth: 2,
-      borderStyle: "dashed",
+      borderWidth: 1,
+      borderColor: colors.gold,
+      borderRadius: 12,
+      backgroundColor: colors.goldLight,
+      paddingVertical: 12,
+      marginBottom: 10,
+    },
+    newCaseButtonText: { fontSize: 14, fontWeight: "600", color: colors.gold },
+    searchRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      borderWidth: 1,
       borderColor: colors.border,
-      borderRadius: 16,
+      borderRadius: 10,
       backgroundColor: colors.surfaceElevated,
-      paddingVertical: 24,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
       marginBottom: 8,
     },
-    uploadTitle: { fontSize: 14, fontWeight: "600", color: colors.ink },
-    uploadHint: { fontSize: 11, color: colors.faint, textAlign: "center", paddingHorizontal: 12 },
-    uploadText: { fontSize: 13, color: colors.muted, textAlign: "center", paddingHorizontal: 16 },
-    newFolderRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 10 },
-    newFolderInput: {
-      flex: 1,
+    searchInput: { flex: 1, fontSize: 13, color: colors.ink, padding: 0 },
+    filterRow: { flexDirection: "row", gap: 6, marginBottom: 6 },
+    filterChip: {
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 999,
+      backgroundColor: colors.surfaceElevated,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+    },
+    filterChipActive: { backgroundColor: colors.accent, borderColor: colors.accent },
+    filterChipText: { fontSize: 11, fontWeight: "500", color: colors.muted },
+    filterChipTextActive: { color: colors.surfaceElevated },
+    noMatchCard: {
+      alignItems: "center",
+      gap: 6,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 12,
+      backgroundColor: colors.surfaceElevated,
+      padding: 24,
+      marginTop: 6,
+      marginBottom: 8,
+    },
+    modalOverlay: { flex: 1, justifyContent: "center", padding: 24 },
+    modalBackdrop: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      backgroundColor: "rgba(0,0,0,0.45)",
+    },
+    modalCard: {
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 16,
+      backgroundColor: colors.surface,
+      padding: 20,
+      gap: 12,
+    },
+    modalTitle: { fontFamily: serifFont, fontSize: 18, fontWeight: "700", color: colors.ink },
+    modalHint: { fontSize: 12, lineHeight: 17, color: colors.muted },
+    modalInput: {
       borderWidth: 1,
       borderColor: colors.border,
       borderRadius: 12,
@@ -898,14 +1136,18 @@ const makeStyles = (colors: ThemeColors) =>
       fontSize: 14,
       color: colors.ink,
     },
-    newFolderButton: {
-      width: 42,
-      height: 42,
-      alignItems: "center",
-      justifyContent: "center",
+    modalActions: { flexDirection: "row", justifyContent: "flex-end", gap: 10 },
+    modalCancel: { paddingHorizontal: 14, paddingVertical: 9 },
+    modalCancelText: { fontSize: 13, fontWeight: "500", color: colors.muted },
+    modalCreate: {
       borderRadius: 12,
       backgroundColor: colors.accent,
+      paddingHorizontal: 18,
+      paddingVertical: 9,
+      minWidth: 80,
+      alignItems: "center",
     },
+    modalCreateText: { fontSize: 13, fontWeight: "600", color: colors.surfaceElevated },
     folderRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -991,21 +1233,27 @@ const makeStyles = (colors: ThemeColors) =>
     folderChipActive: { backgroundColor: colors.accent, borderColor: colors.accent },
     folderChipText: { fontSize: 11, fontWeight: "500", color: colors.muted },
     folderChipTextActive: { color: colors.surfaceElevated },
-    modeRow: { flexDirection: "row", gap: 6, marginTop: 10, marginBottom: 4 },
-    modeChip: {
+    modeRow: {
       flexDirection: "row",
-      alignItems: "center",
-      gap: 4,
       borderWidth: 1,
       borderColor: colors.border,
-      borderRadius: 999,
+      borderRadius: 12,
       backgroundColor: colors.surfaceElevated,
-      paddingHorizontal: 10,
-      paddingVertical: 6,
+      marginTop: 12,
+      marginBottom: 4,
+      overflow: "hidden",
     },
-    modeChipActive: { backgroundColor: colors.accent, borderColor: colors.accent },
-    modeChipText: { fontSize: 11, fontWeight: "500", color: colors.muted },
-    modeChipTextActive: { color: colors.surfaceElevated },
+    modeSegment: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 5,
+      paddingVertical: 9,
+    },
+    modeSegmentActive: { backgroundColor: colors.accent },
+    modeSegmentText: { fontSize: 12, fontWeight: "500", color: colors.muted },
+    modeSegmentTextActive: { color: colors.surfaceElevated },
     thread: { padding: 12, gap: 12, paddingBottom: 16 },
     exchange: { gap: 6 },
     questionBubble: {

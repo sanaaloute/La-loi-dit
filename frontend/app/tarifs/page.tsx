@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BadgeCheck, Check, CreditCard, Loader2, Smartphone } from "lucide-react";
+import { BadgeCheck, Check, CreditCard, Loader2 } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import ErrorCard from "@/components/ui/ErrorCard";
 import LoadingState from "@/components/ui/LoadingState";
@@ -83,7 +83,7 @@ export default function TarifsPage() {
   }
 
   return (
-    <AppShell disclaimer="Paiement sécurisé par YengaPay. Les crédits IA se renouvellent à chaque période de 30 jours et ne se reportent pas.">
+    <AppShell>
       {error ? (
         <ErrorCard message={error}>
           <button
@@ -149,10 +149,6 @@ export default function TarifsPage() {
                       <BadgeCheck className="h-4 w-4 shrink-0 text-accent" />
                       {formatPrice(plan.monthly_credits)} crédits IA / 30 jours
                     </p>
-                    <p className="flex items-center gap-2">
-                      <BadgeCheck className="h-4 w-4 shrink-0 text-accent" />
-                      {formatPrice(plan.daily_request_budget)} requêtes / jour
-                    </p>
                   </div>
                   <ul className="mt-4 flex-1 space-y-2 text-sm text-gray-600">
                     {plan.perks.map((perk) => (
@@ -189,12 +185,6 @@ export default function TarifsPage() {
               );
             })}
           </div>
-
-          <p className="mx-auto mt-8 flex max-w-2xl items-start justify-center gap-2 text-center text-xs text-gray-500">
-            <Smartphone className="mt-0.5 h-4 w-4 shrink-0" />
-            Moyens de paiement : Orange Money, Moov Money, Telecel Money, Coris Money.
-            Après le paiement, votre abonnement est activé automatiquement.
-          </p>
         </div>
       )}
     </AppShell>

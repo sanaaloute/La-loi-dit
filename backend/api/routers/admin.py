@@ -495,66 +495,6 @@ async def usage_overview(
     return AdminUsageResponse(per_user=users, totals=totals)
 
 
-class DailyBudgetPatch(BaseModel):
-    """Global daily budget fields adjustable for every user (all optional)."""
-
-    daily_token_budget: Optional[int] = None
-    daily_request_budget: Optional[int] = None
-
-
-class DailyBudgetsResponse(BaseModel):
-    """Global effective budgets and built-in defaults."""
-
-    effective: dict[str, int]
-    defaults: dict[str, int]
-
-
-async def _stored_budget_overrides(store: Any) -> dict[str, int]:
-    """Persisted global budget override (validated; {} when unset/unusable)."""
-    raw = await store.get_setting(catalog.DAILY_BUDGETS_SETTING_KEY)
-    return catalog.parse_budget_overrides(raw)
-
-
-def _daily_budgets_response(request: Request) -> DailyBudgetsResponse:
-    settings = get_ctx(request).settings
-    return DailyBudgetsResponse(
-        effective=catalog.effective_daily_budgets(settings=settings),
-        defaults=catalog.default_daily_budgets(settings=settings),
-    )
-
-
-@router.get("/settings/daily-budgets", response_model=DailyBudgetsResponse)
-async def get_daily_budgets(request: Request) -> DailyBudgetsResponse:
-    """Return the global daily budgets, reloading the persisted override."""
-    store = _user_store(request)
-    catalog.set_budget_overrides(await _stored_budget_overrides(store))
-    return _daily_budgets_response(request)
-
-
-@router.patch("/settings/daily-budgets", response_model=DailyBudgetsResponse)
-async def patch_daily_budgets(
-    payload: DailyBudgetPatch,
-    request: Request,
-) -> DailyBudgetsResponse:
-    """Merge, persist, and immediately apply the global budget override."""
-    updates = payload.model_dump(exclude_none=True)
-    if not updates:
-        raise HTTPException(status_code=400, detail="nothing to update: provide at least one budget")
-    for field, value in updates.items():
-        if value < 0:
-            raise HTTPException(
-                status_code=400,
-                detail=f"{field} must be a non-negative integer (0 = unlimited)",
-            )
-
-    store = _user_store(request)
-    overrides = await _stored_budget_overrides(store)
-    overrides.update(updates)
-    await store.set_setting(catalog.DAILY_BUDGETS_SETTING_KEY, json.dumps(overrides))
-    catalog.set_budget_overrides(overrides)
-    return _daily_budgets_response(request)
-
-
 @router.get("/providers", response_model=ProvidersResponse)
 async def providers_overview(request: Request) -> ProvidersResponse:
     """Provider configuration status; API keys are NEVER exposed in full."""
@@ -908,9 +848,33 @@ async def metadata_suggestion(
         load_domain_labels,
     )
     from backend.ingestion.loaders import ExtractedDocument, load_any
-    from backend.ingestion.pipeline import IngestionPipeline, _coerce_authority
+    from backend.ingestion.pipeline import SUPPORTED_EXTENSIONS, IngestionPipeline, _coerce_authority
+    from backend.core.upload_security import (
+        UploadRejectedError,
+        UploadScannerUnavailableError,
+        UploadTooLargeError,
+        read_capped,
+        validate_upload,
+    )
 
     ctx = get_ctx(request)
+    extension = Path(file.filename or "document.txt").suffix.lower()
+    if extension not in SUPPORTED_EXTENSIONS:
+        raise HTTPException(
+            status_code=415,
+            detail=f"Format non pris en charge ({extension or 'inconnu'}). "
+            f"Formats acceptés : {sorted(SUPPORTED_EXTENSIONS)}.",
+        )
+    try:
+        content = await read_capped(file, ctx.settings.max_upload_bytes_admin)
+    except UploadTooLargeError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    try:
+        await validate_upload(content, extension, ctx.settings)
+    except UploadRejectedError as exc:
+        raise HTTPException(status_code=415, detail=str(exc)) from exc
+    except UploadScannerUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     tmp_dir = ctx.settings.ensure_data_dir() / "tmp"
     tmp_dir.mkdir(parents=True, exist_ok=True)
     original_name = Path(file.filename or "document.txt").name
@@ -918,7 +882,7 @@ async def metadata_suggestion(
     tmp_path = Path(tmp_name)
     try:
         with os.fdopen(fd, "wb") as fh:
-            fh.write(await file.read())
+            fh.write(content)
         doc = await load_any(tmp_path)
         pages = doc.pages[:3]
         sample_text = "\n\n".join(pages) if pages else doc.text
@@ -1020,9 +984,25 @@ async def admin_upload_document(
         meta["authority"] = _coerce_authority(meta["authority"])
 
     dest = target_dir / safe_name
-    content = await file.read()
-    if len(content) > max_bytes:
-        raise HTTPException(status_code=413, detail=too_large)
+    from backend.core.upload_security import (
+        UploadRejectedError,
+        UploadScannerUnavailableError,
+        UploadTooLargeError,
+        read_capped,
+        validate_upload,
+    )
+
+    try:
+        content = await read_capped(file, max_bytes)
+    except UploadTooLargeError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    extension = Path(safe_name).suffix.lower()
+    try:
+        await validate_upload(content, extension, ctx.settings)
+    except UploadRejectedError as exc:
+        raise HTTPException(status_code=415, detail=str(exc)) from exc
+    except UploadScannerUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     dest.write_bytes(content)
     logger.info(
         "admin document uploaded",

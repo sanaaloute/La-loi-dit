@@ -17,6 +17,11 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import * as Clipboard from "expo-clipboard";
+import * as DocumentPicker from "expo-document-picker";
+import {
+  ExpoSpeechRecognitionModule,
+  useSpeechRecognitionEvent,
+} from "expo-speech-recognition";
 import { SafeAreaView } from "react-native-safe-area-context";
 import AnswerView from "../../src/components/AnswerView";
 import CitationPanel from "../../src/components/CitationPanel";
@@ -25,9 +30,11 @@ import ExportMenu from "../../src/components/ExportMenu";
 import Markdown from "../../src/components/Markdown";
 import {
   addBookmark,
+  ApiError,
   createShare,
   deleteBookmark,
   getPreferences,
+  uploadChatAttachment,
   type ChatResponse,
   type ExportItem,
 } from "../../src/lib/api";
@@ -61,6 +68,26 @@ const SUGGESTIONS = [
 
 /** Public web app origin — shared answer pages live under /partage/<token>. */
 const PUBLIC_WEB_ORIGIN = "https://yawoto.neobytech.net";
+
+/** Chat attachments (pro/cabinet): at most 3 files, 10 MB each — mirrors
+ * backend/core/config.py (chat_attachment_max_files/max_bytes) and
+ * backend/core/attachments.py (allowed extensions). Videos are rejected. */
+const MAX_ATTACHMENTS = 3;
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const ATTACHMENT_EXTENSIONS = [
+  "pdf", "docx", "txt", "md", "markdown", "csv", "xlsx", "xls",
+  "png", "jpg", "jpeg", "webp",
+  "mp3", "m4a", "wav", "ogg", "opus", "webm", "aac", "flac", "aiff",
+];
+
+/** File staged in the composer: uploading, ready (server id known), or
+ * failed (kept so the user sees what went wrong and can dismiss it). */
+interface PendingAttachment {
+  id?: string;
+  name: string;
+  kind: string;
+  status: "uploading" | "ready" | "error";
+}
 
 type PanelTab = "citations" | "preuves";
 
@@ -120,6 +147,120 @@ export default function ChatScreen() {
   const [savedBookmarks, setSavedBookmarks] = useState<Record<string, string>>({});
   const [bookmarkBusyId, setBookmarkBusyId] = useState<string | null>(null);
   const [sharingId, setSharingId] = useState<string | null>(null);
+
+  // Attachments staged in the composer (uploaded immediately, ids sent with
+  // the next question). `attachNotice` carries validation/upload errors; when
+  // it links to the pricing page the backend rejected the tier (403 = gratuit).
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  const [attachNotice, setAttachNotice] = useState<{ text: string; upsell: boolean } | null>(null);
+  // Live dictation: interim results land in the composer, finals append
+  // permanently (native recognizer, offline-capable on-device models).
+  const [dictating, setDictating] = useState(false);
+  const dictationBaseRef = useRef("");
+  const inputRef = useRef(input);
+  inputRef.current = input;
+
+  useSpeechRecognitionEvent("start", () => setDictating(true));
+  useSpeechRecognitionEvent("end", () => setDictating(false));
+  useSpeechRecognitionEvent("error", () => setDictating(false));
+  useSpeechRecognitionEvent("result", (event) => {
+    const transcript = event.results[0]?.transcript ?? "";
+    const base = dictationBaseRef.current;
+    if (event.isFinal) {
+      const committed = `${base}${base && !base.endsWith(" ") ? " " : ""}${transcript}`;
+      dictationBaseRef.current = committed;
+      setInput(committed);
+    } else if (transcript) {
+      setInput(`${base}${base && !base.endsWith(" ") ? " " : ""}${transcript}`);
+    }
+  });
+
+  // Sending clears the composer; an active dictation must stop too, otherwise
+  // it would keep appending words into the next question.
+  useEffect(() => {
+    if (busy && dictating) ExpoSpeechRecognitionModule.stop();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy]);
+
+  async function toggleDictation() {
+    if (dictating) {
+      ExpoSpeechRecognitionModule.stop();
+      return;
+    }
+    const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+    if (!perm.granted) {
+      setAttachNotice({ text: "Autorisez le micro pour dicter votre question.", upsell: false });
+      return;
+    }
+    dictationBaseRef.current = inputRef.current;
+    ExpoSpeechRecognitionModule.start({
+      lang: "fr-FR",
+      interimResults: true,
+      continuous: true,
+    });
+  }
+
+  async function handleAttach() {
+    if (attachments.length >= MAX_ATTACHMENTS) {
+      setAttachNotice({ text: `${MAX_ATTACHMENTS} fichiers maximum par question.`, upsell: false });
+      return;
+    }
+    setAttachNotice(null);
+    let picked: DocumentPicker.DocumentPickerResult;
+    try {
+      picked = await DocumentPicker.getDocumentAsync({
+        multiple: false,
+        copyToCacheDirectory: true,
+        type: "*/*",
+      });
+    } catch {
+      return; // picker failed silently — nothing staged
+    }
+    if (picked.canceled || !picked.assets?.length) return;
+    const asset = picked.assets[0];
+    const ext = (asset.name.split(".").pop() ?? "").toLowerCase();
+    if (!ATTACHMENT_EXTENSIONS.includes(ext)) {
+      setAttachNotice({
+        text: `« ${asset.name} » : format non pris en charge (documents, images ou audio uniquement).`,
+        upsell: false,
+      });
+      return;
+    }
+    if ((asset.size ?? 0) > MAX_ATTACHMENT_BYTES) {
+      setAttachNotice({ text: `« ${asset.name} » dépasse la limite de 10 Mo.`, upsell: false });
+      return;
+    }
+    setAttachments((prev) => [...prev, { name: asset.name, kind: ext, status: "uploading" }]);
+    try {
+      const res = await uploadChatAttachment(
+        { uri: asset.uri, name: asset.name, mimeType: asset.mimeType },
+        token,
+      );
+      setAttachments((prev) =>
+        prev.map((a) =>
+          a.name === asset.name && a.status === "uploading"
+            ? { ...a, id: res.id, kind: res.kind, status: "ready" }
+            : a,
+        ),
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Échec de l'envoi";
+      setAttachNotice({ text: message, upsell: err instanceof ApiError && err.status === 403 });
+      setAttachments((prev) =>
+        prev.map((a) =>
+          a.name === asset.name && a.status === "uploading" ? { ...a, status: "error" } : a,
+        ),
+      );
+    }
+  }
+
+  function removeAttachment(name: string, status: string) {
+    setAttachments((prev) => {
+      const index = prev.findIndex((a) => a.name === name && a.status === status);
+      if (index === -1) return prev;
+      return [...prev.slice(0, index), ...prev.slice(index + 1)];
+    });
+  }
 
   // Suggestion prompts follow the onboarding persona when one is chosen;
   // three are sampled from the pool and re-sampled each time the chat
@@ -307,6 +448,16 @@ export default function ChatScreen() {
         <View style={styles.userRow}>
           <View style={styles.userBubble}>
             <Text style={styles.userText} selectable>{msg.text}</Text>
+            {msg.attachments && msg.attachments.length > 0 ? (
+              <View style={styles.msgChipsRow}>
+                {msg.attachments.map((att) => (
+                  <View key={att.name} style={styles.msgChip}>
+                    <Ionicons name="attach" size={10} color={colors.accent} />
+                    <Text style={styles.msgChipText} numberOfLines={1}>{att.name}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
             {msg.ts ? <Text style={styles.userTime}>{formatMessageTime(msg.ts)}</Text> : null}
           </View>
         </View>
@@ -551,21 +702,6 @@ export default function ChatScreen() {
                 </Pressable>
               ))}
             </View>
-            <Pressable
-              onPress={() => router.push("/draft")}
-              style={styles.draftCard}
-              accessibilityRole="button"
-              accessibilityLabel="Ouvrir la rédaction juridique"
-            >
-              <Ionicons name="create-outline" size={20} color={colors.gold} />
-              <View style={styles.draftTextBlock}>
-                <Text style={styles.draftTitle}>Rédaction juridique</Text>
-                <Text style={styles.draftBody}>
-                  Contrats et actes de procédure générés à partir de modèles.
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={14} color={colors.faint} />
-            </Pressable>
           </ScrollView>
         ) : (
           <FlatList
@@ -629,7 +765,68 @@ export default function ChatScreen() {
 
         {/* Composer */}
         <View style={styles.composer}>
+          {attachments.length > 0 ? (
+            <View style={styles.chipsRow}>
+              {attachments.map((att) => (
+                <View
+                  key={`${att.name}-${att.status}`}
+                  style={[
+                    styles.chip,
+                    att.status === "error" && styles.chipError,
+                    att.status === "uploading" && styles.chipMuted,
+                  ]}
+                >
+                  {att.status === "uploading" ? (
+                    <ActivityIndicator size={10} color={colors.faint} />
+                  ) : (
+                    <Ionicons
+                      name="attach"
+                      size={11}
+                      color={att.status === "error" ? colors.danger : colors.accent}
+                    />
+                  )}
+                  <Text
+                    style={[styles.chipText, att.status === "error" && styles.chipTextError]}
+                    numberOfLines={1}
+                  >
+                    {att.name}
+                  </Text>
+                  {att.status !== "uploading" ? (
+                    <Pressable
+                      onPress={() => removeAttachment(att.name, att.status)}
+                      accessibilityLabel={`Retirer ${att.name}`}
+                      hitSlop={6}
+                    >
+                      <Ionicons name="close" size={11} color={colors.faint} />
+                    </Pressable>
+                  ) : null}
+                </View>
+              ))}
+            </View>
+          ) : null}
+          {attachNotice ? (
+            <Text style={styles.attachNotice}>
+              {attachNotice.text}
+              {attachNotice.upsell ? (
+                <Text
+                  style={styles.attachNoticeLink}
+                  onPress={() => router.push("/tarifs")}
+                >
+                  {" "}
+                  Passer à Pro ou Cabinet
+                </Text>
+              ) : null}
+            </Text>
+          ) : null}
           <View style={styles.composerRow}>
+            <Pressable
+              onPress={() => void handleAttach()}
+              disabled={busy}
+              style={[styles.roundButton, styles.roundButtonMuted]}
+              accessibilityLabel="Joindre un fichier"
+            >
+              <Ionicons name="attach" size={17} color={colors.muted} />
+            </Pressable>
             <TextInput
               value={input}
               onChangeText={setInput}
@@ -639,6 +836,14 @@ export default function ChatScreen() {
               editable={!busy}
               style={styles.input}
             />
+            <Pressable
+              onPress={() => void toggleDictation()}
+              disabled={busy}
+              style={[styles.roundButton, dictating ? styles.roundButtonAccent : styles.roundButtonMuted]}
+              accessibilityLabel={dictating ? "Arrêter la dictée" : "Dicter votre question"}
+            >
+              <Ionicons name={dictating ? "mic" : "mic-outline"} size={16} color={dictating ? "#fff" : colors.muted} />
+            </Pressable>
             {busy ? (
               <Pressable
                 onPress={() => chatEngine.stop()}
@@ -651,9 +856,16 @@ export default function ChatScreen() {
               <Pressable
                 onPress={() => {
                   const q = input;
+                  const ready = attachments.filter((a) => a.status === "ready" && a.id);
                   setInput("");
+                  setAttachments([]);
+                  setAttachNotice(null);
                   followRef.current = true; // a new question re-arms the follow-the-stream scroll
-                  void chatEngine.send(q);
+                  void chatEngine.send(
+                    q,
+                    undefined,
+                    ready.map((a) => ({ id: a.id as string, name: a.name, kind: a.kind })),
+                  );
                 }}
                 disabled={sendDisabled}
                 style={[
@@ -813,21 +1025,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     padding: 14,
   },
   suggestionText: { fontSize: 13, color: colors.inkSoft },
-  draftCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    alignSelf: "stretch",
-    marginTop: 16,
-    borderWidth: 1,
-    borderColor: colors.gold,
-    backgroundColor: colors.goldLight,
-    borderRadius: 12,
-    padding: 14,
-  },
-  draftTextBlock: { flex: 1 },
-  draftTitle: { fontFamily: serifFont, fontSize: 15, fontWeight: "700", color: colors.ink },
-  draftBody: { fontSize: 12, lineHeight: 17, color: colors.muted, marginTop: 2 },
   messageList: { padding: 16, gap: 14, paddingBottom: 8 },
   userRow: { flexDirection: "row", justifyContent: "flex-end" },
   userBubble: {
@@ -955,6 +1152,39 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   roundButtonDisabled: { backgroundColor: colors.border },
   wordCount: { fontSize: 11, color: colors.faint, textAlign: "right", marginTop: 4 },
   wordCountOver: { color: colors.danger, fontWeight: "600" },
+  chipsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 6 },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderWidth: 1,
+    borderColor: colors.accentLight,
+    backgroundColor: colors.accentLight,
+    borderRadius: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    maxWidth: "70%",
+  },
+  chipMuted: { borderColor: colors.border, backgroundColor: colors.surface },
+  chipError: { borderColor: colors.danger, backgroundColor: colors.surface },
+  chipText: { fontSize: 11, color: colors.inkSoft, flexShrink: 1 },
+  chipTextError: { color: colors.danger },
+  attachNotice: { fontSize: 11, color: colors.danger, marginBottom: 6 },
+  attachNoticeLink: { fontWeight: "600", textDecorationLine: "underline" },
+  msgChipsRow: { flexDirection: "row", flexWrap: "wrap", gap: 5, marginTop: 6 },
+  msgChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    borderWidth: 1,
+    borderColor: colors.accentLight,
+    backgroundColor: colors.surface,
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    maxWidth: "80%",
+  },
+  msgChipText: { fontSize: 10, color: colors.inkSoft, flexShrink: 1 },
   modalContainer: { flex: 1, justifyContent: "flex-end" },
   modalBackdrop: {
     position: "absolute",

@@ -43,7 +43,15 @@ from pydantic import BaseModel, Field
 from backend.api.deps import get_ctx, get_graph, require_user
 from backend.core import pricing
 from backend.core.context import AppContext
+from backend.core.exceptions import IngestionError
 from backend.core.model_router import check_budget, resolve_llm
+from backend.core.upload_security import (
+    UploadRejectedError,
+    UploadScannerUnavailableError,
+    UploadTooLargeError,
+    read_capped,
+    validate_upload,
+)
 from backend.security.jwt import TokenPayload
 
 logger = logging.getLogger(__name__)
@@ -198,12 +206,21 @@ def _folder_dir(ctx: AppContext, user_id: str, folder_id: str) -> Path:
     return _user_root(ctx, user_id) / "folders" / folder_id
 
 
-def _extract_text(path: Path, extension: str) -> tuple[str, int]:
-    """Run the ingestion loader for one file; returns (text, page_count)."""
+def _extract_text(path: Path, extension: str, settings: Any) -> tuple[str, int]:
+    """Run the ingestion loader for one file; returns (text, page_count).
+
+    PDFs get the user-upload caps (page count, OCR pages) so a crafted
+    document cannot exhaust the OCR/render budget; corpus ingestion keeps
+    its own unbounded settings.
+    """
     from backend.ingestion import loaders
 
     if extension == ".pdf":
-        doc = loaders.load_pdf(path)
+        doc = loaders.load_pdf(
+            path,
+            max_pages=settings.attachment_pdf_max_pages or None,
+            ocr_max_pages=settings.attachment_ocr_max_pages,
+        )
     elif extension == ".docx":
         doc = loaders.load_docx(path)
     elif extension == ".md":
@@ -678,11 +695,18 @@ async def upload_dossier(
             detail="Format non pris en charge. Formats acceptés : PDF, TXT, MD, DOCX.",
         )
 
-    content = await file.read()
-    if len(content) > max_bytes:
-        raise HTTPException(status_code=413, detail=too_large)
+    try:
+        content = await read_capped(file, max_bytes)
+    except UploadTooLargeError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
     if not content:
         raise HTTPException(status_code=400, detail="Fichier vide.")
+    try:
+        await validate_upload(content, extension, ctx.settings)
+    except UploadRejectedError as exc:
+        raise HTTPException(status_code=415, detail=str(exc)) from exc
+    except UploadScannerUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     folder = ""
     if folder_id:
@@ -707,13 +731,21 @@ async def upload_dossier(
         "folder_id": folder,
     }
     try:
-        text, page_count = _extract_text(original_path, extension)
+        text, page_count = _extract_text(original_path, extension, ctx.settings)
         text = text.strip()
         if not text:
             raise ValueError("Aucun texte extractible (document scanné ou vide).")
         (dest_dir / "text.txt").write_text(text[:_MAX_STORED_CHARS], encoding="utf-8")
         record["char_count"] = len(text)
         record["page_count"] = page_count
+    except IngestionError as exc:
+        logger.warning("dossier text extraction failed", extra={"error": str(exc)})
+        record["status"] = "error"
+        record["error"] = (
+            f"Document trop long (maximum {ctx.settings.attachment_pdf_max_pages} pages)."
+            if "too long" in str(exc)
+            else "Le texte du document n'a pas pu être extrait."
+        )
     except Exception as exc:
         logger.warning("dossier text extraction failed", extra={"error": str(exc)})
         record["status"] = "error"

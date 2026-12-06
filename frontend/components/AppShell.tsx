@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Bell,
   Briefcase,
   Check,
   ChevronDown,
@@ -13,8 +12,6 @@ import {
   Home,
   Landmark,
   Menu,
-  PanelLeft,
-  PanelLeftClose,
   Search,
   Settings,
   ShieldCheck,
@@ -23,7 +20,7 @@ import {
 import FlagBf from "@/components/FlagBf";
 import Logo from "@/components/Logo";
 import ThemeToggle from "@/components/ThemeToggle";
-import { apiBase, listFreshnessEvents, me, type UserProfile } from "@/lib/api";
+import { listFreshnessEvents, me, type UserProfile } from "@/lib/api";
 import { useAuthToken } from "@/lib/useAuth";
 import { isLegalTextEvent } from "@/lib/veille";
 
@@ -33,7 +30,6 @@ const NAV_ITEMS = [
   { href: "/", label: "Accueil", icon: Home },
   { href: "/recherche", label: "Recherche juridique", icon: Search },
   { href: "/dossiers", label: "Mes dossiers", icon: FolderOpen },
-  { href: "/veille", label: "Veille juridique", icon: Bell },
   { href: "/explorer", label: "Sources officielles", icon: Landmark },
   { href: "/tarifs", label: "Tarifs", icon: CreditCard },
   { href: "/compte", label: "Paramètres", icon: Settings },
@@ -46,6 +42,11 @@ const UPCOMING_COUNTRIES = ["Côte d'Ivoire", "Mali", "Niger", "Bénin", "Togo",
 
 const SIDEBAR_COLLAPSED_KEY = "yawoto.sidebar.collapsed";
 
+// Profile cache keyed by auth token: AppShell remounts on every navigation,
+// and without it the account pill flickers back to "…" each time. The effect
+// below still revalidates silently in the background.
+const profileCache = new Map<string, UserProfile>();
+
 function initialsOf(profile: UserProfile): string {
   const base = (profile.name ?? profile.email).trim();
   const parts = base.includes("@") ? base.split("@")[0].split(/[._-]/) : base.split(/\s+/);
@@ -57,23 +58,22 @@ interface AppShellProps {
   /** "fill": the content fills the remaining height without its own scroll
    * or padding (chat-style internal panes). Default: scrollable padded page. */
   fill?: boolean;
-  /** Small centered footer disclaimer bar; omitted when empty. */
-  disclaimer?: string;
   children: React.ReactNode;
 }
 
 /** App frame: deep-navy sidebar (logo, nav, workspace) and top bar
- * (jurisdiction, sources status, theme, account). */
-export default function AppShell({ children, fill = false, disclaimer }: AppShellProps) {
+ * (jurisdiction, theme, account). */
+export default function AppShell({ children, fill = false }: AppShellProps) {
   const [token] = useAuthToken();
   const pathname = usePathname();
   const [navOpen, setNavOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [wsOpen, setWsOpen] = useState(false);
   const [countryOpen, setCountryOpen] = useState(false);
-  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(() =>
+    token ? (profileCache.get(token) ?? null) : null,
+  );
   const [veilleCount, setVeilleCount] = useState(0);
-  const [sourcesOk, setSourcesOk] = useState<boolean | null>(null);
 
   // Close the mobile nav on every route change.
   useEffect(() => {
@@ -112,7 +112,9 @@ export default function AppShell({ children, fill = false, disclaimer }: AppShel
     let cancelled = false;
     me(token)
       .then((p) => {
-        if (!cancelled) setProfile(p);
+        if (cancelled) return;
+        profileCache.set(token, p);
+        setProfile(p);
       })
       .catch(() => {});
     listFreshnessEvents(50, token)
@@ -129,21 +131,6 @@ export default function AppShell({ children, fill = false, disclaimer }: AppShel
     };
   }, [token]);
 
-  // Backend reachability drives the "Sources connectées" indicator.
-  useEffect(() => {
-    let cancelled = false;
-    fetch(`${apiBase()}/ready`)
-      .then((res) => {
-        if (!cancelled) setSourcesOk(res.ok);
-      })
-      .catch(() => {
-        if (!cancelled) setSourcesOk(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   const navItems = profile?.role === "admin" ? [...NAV_ITEMS, ADMIN_ITEM] : NAV_ITEMS;
 
   const sidebarContent = (isCollapsed: boolean) => (
@@ -151,6 +138,7 @@ export default function AppShell({ children, fill = false, disclaimer }: AppShel
       {/* Logo */}
       <Link
         href="/"
+        onClick={(e) => e.stopPropagation()}
         className={`flex items-center gap-3 pb-5 pt-5 ${isCollapsed ? "justify-center px-2" : "px-5"}`}
         title="Yawoto — accueil"
       >
@@ -180,6 +168,7 @@ export default function AppShell({ children, fill = false, disclaimer }: AppShel
               key={item.label}
               href={item.href}
               title={item.label}
+              onClick={(e) => e.stopPropagation()}
               className={`relative flex items-center gap-3 rounded-xl py-2.5 text-sm font-medium transition-colors ${
                 isCollapsed ? "justify-center px-2" : "px-3.5"
               } ${
@@ -188,7 +177,7 @@ export default function AppShell({ children, fill = false, disclaimer }: AppShel
             >
               <item.icon className="h-[18px] w-[18px] shrink-0" />
               {!isCollapsed && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
-              {item.href === "/veille" && veilleCount > 0 && (
+              {item.href === "/explorer" && veilleCount > 0 && (
                 isCollapsed ? (
                   <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-600" />
                 ) : (
@@ -208,7 +197,10 @@ export default function AppShell({ children, fill = false, disclaimer }: AppShel
           <p className="px-2 pb-1.5 text-[11px] font-medium text-sidebar-text">Espace de travail</p>
           <button
             type="button"
-            onClick={() => setWsOpen((v) => !v)}
+            onClick={(e) => {
+              e.stopPropagation();
+              setWsOpen((v) => !v);
+            }}
             aria-expanded={wsOpen}
             className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-paper transition-colors hover:bg-paper/5"
           >
@@ -221,7 +213,10 @@ export default function AppShell({ children, fill = false, disclaimer }: AppShel
             />
           </button>
           {wsOpen && (
-            <div className="mt-1.5 rounded-xl border border-paper/10 bg-paper/5 p-3">
+            <div
+              className="mt-1.5 rounded-xl border border-paper/10 bg-paper/5 p-3"
+              onClick={(e) => e.stopPropagation()}
+            >
               <p className="truncate text-xs font-semibold text-paper">
                 {profile?.name ?? profile?.email ?? "Compte"}
               </p>
@@ -258,28 +253,6 @@ export default function AppShell({ children, fill = false, disclaimer }: AppShel
         </div>
       )}
 
-      {/* Collapse toggle (desktop) */}
-      <div className={`hidden pb-2 lg:block ${isCollapsed ? "px-2" : "px-3"}`}>
-        <button
-          type="button"
-          onClick={toggleCollapsed}
-          title={isCollapsed ? "Agrandir le menu" : "Réduire le menu"}
-          aria-label={isCollapsed ? "Agrandir le menu" : "Réduire le menu"}
-          className={`flex w-full items-center gap-3 rounded-xl py-2 text-sidebar-text transition-colors hover:bg-paper/5 hover:text-paper ${
-            isCollapsed ? "justify-center px-2" : "px-3.5"
-          }`}
-        >
-          {isCollapsed ? (
-            <PanelLeft className="h-[18px] w-[18px] shrink-0" />
-          ) : (
-            <>
-              <PanelLeftClose className="h-[18px] w-[18px] shrink-0" />
-              <span className="text-xs">Réduire</span>
-            </>
-          )}
-        </button>
-      </div>
-
       {!isCollapsed && (
         <p className="px-5 pb-4 text-[10px] text-sidebar-text">Yawoto v{APP_VERSION}</p>
       )}
@@ -288,9 +261,12 @@ export default function AppShell({ children, fill = false, disclaimer }: AppShel
 
   return (
     <div className="flex h-dvh overflow-hidden">
-      {/* Desktop sidebar */}
+      {/* Desktop sidebar: clicking anywhere outside the nav/workspace toggles it */}
       <aside
-        className={`hidden shrink-0 flex-col bg-sidebar transition-[width] duration-300 lg:flex ${
+        onClick={toggleCollapsed}
+        title={collapsed ? "Agrandir le menu" : "Réduire le menu"}
+        aria-label={collapsed ? "Agrandir le menu" : "Réduire le menu"}
+        className={`hidden shrink-0 cursor-pointer select-none flex-col bg-sidebar transition-[width] duration-300 lg:flex ${
           collapsed ? "w-20" : "w-72"
         }`}
       >
@@ -389,14 +365,6 @@ export default function AppShell({ children, fill = false, disclaimer }: AppShel
               </>
             )}
           </div>
-          <span className="ml-1 hidden items-center gap-1.5 text-xs text-gray-500 sm:flex">
-            <span
-              className={`h-2 w-2 rounded-full ${
-                sourcesOk === false ? "bg-red-600" : "bg-emerald-500"
-              }`}
-            />
-            {sourcesOk === false ? "Sources hors ligne" : "Sources connectées"}
-          </span>
           <span className="flex-1" />
           <ThemeToggle />
           <Link
@@ -421,12 +389,6 @@ export default function AppShell({ children, fill = false, disclaimer }: AppShel
         >
           {children}
         </main>
-
-        {disclaimer && (
-          <footer className="glass shrink-0 px-4 py-2 sm:px-6">
-            <p className="mx-auto max-w-3xl text-center text-[10px] text-gray-500">{disclaimer}</p>
-          </footer>
-        )}
       </div>
     </div>
   );

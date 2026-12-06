@@ -31,19 +31,16 @@ Operational tasks for users with the `admin` (and where noted,
   values remain in old rows and tokens but no longer change access. The three
   role models (served by the private Afrikia provider) are fixed by the server;
   users cannot select models.
-- Every account shares the same default daily budget: **30 requests and
-  5 000 000 tokens** (`backend/core/catalog.py`). Per-minute/per-second
-  anti-abuse limits still apply.
-- Adjust the global budget from the **Quotas** admin tab, or via the API:
-  `GET /api/v1/admin/settings/daily-budgets` returns the effective budget and
-  built-in default; `PATCH /api/v1/admin/settings/daily-budgets` merges a flat
-  override, e.g. `{"daily_token_budget": 20000000, "daily_request_budget": 30}`.
-  Omitted fields keep their current value; negative values are rejected, and
-  `0` lifts that budget (unlimited). Overrides use the `daily_budgets` app
-  setting and survive restarts.
-- Legacy `LEGAL_AI_TIER_CATALOG_JSON` accepts only per-tier quota and
-  rate-limit overrides. Provider/model entries are ignored and cannot replace
-  the fixed runtime catalog.
+- Usage is capped by **monthly AI credits** tied to the subscription tier
+  (`backend/core/catalog.py`): 60 credits for gratuit, 500 for pro, 1500 for
+  cabinet, renewed every 30 days. There is no daily request-count limit.
+  A shared 5 000 000-token daily ceiling stays as a silent anti-abuse
+  backstop; per-minute/per-second anti-abuse limits also apply.
+- Quotas derive from the subscription tier only — there is no admin override.
+  Per-tier values can be changed at the ops level via
+  `LEGAL_AI_TIER_CATALOG_JSON` (`daily_token_budget`, `monthly_credits`,
+  rate limits; provider/model entries are ignored and cannot replace the
+  fixed runtime catalog).
 
 ## Ingestion operations
 

@@ -139,7 +139,6 @@ export default function AccountScreen() {
 
   const maxDayTokens = Math.max(1, ...chartDays.map((d) => d.tokens));
   const todayTotal = (usage?.today.tokens_in ?? 0) + (usage?.today.tokens_out ?? 0);
-  const usageRatio = usage && usage.daily_budget > 0 ? Math.min(1, todayTotal / usage.daily_budget) : 0;
 
   const avatarUri = profile?.avatar_url ? absoluteAvatarUrl(profile.avatar_url) : null;
   const authHeader = { Authorization: `Bearer ${getToken() ?? ""}` };
@@ -399,21 +398,8 @@ export default function AccountScreen() {
             <ActivityIndicator color={colors.accent} />
           ) : usage ? (
             <>
-              <View style={styles.usageBarTrack}>
-                <View
-                  style={[
-                    styles.usageBarFill,
-                    { width: `${Math.max(2, usageRatio * 100)}%` },
-                    usageRatio >= 1 && { backgroundColor: colors.danger },
-                  ]}
-                />
-              </View>
               <Text style={styles.usageText}>
-                {formatTokens(todayTotal)} / {usage.daily_token_budget > 0 ? formatTokens(usage.daily_token_budget) : "∞"} jetons —{" "}
-                {usage.today.requests} / {usage.daily_request_budget > 0 ? usage.daily_request_budget : "∞"} requêtes
-              </Text>
-              <Text style={styles.usageRemaining}>
-                Restant : {formatTokens(usage.remaining_tokens)} jetons — {usage.remaining_requests} requêtes
+                {formatTokens(todayTotal)} jetons — {usage.today.requests} requêtes aujourd'hui
               </Text>
               {chartDays.length > 0 && (
                 <View style={styles.chart}>

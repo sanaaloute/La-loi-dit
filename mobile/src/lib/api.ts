@@ -102,6 +102,35 @@ export interface ChatRequest {
   user_id?: string | null;
   language?: string | null;
   scenario_date?: string | null; // YYYY-MM-DD
+  attachment_ids?: string[]; // ids from uploadChatAttachment (pro/cabinet)
+}
+
+export interface ChatAttachment {
+  id: string;
+  name: string;
+  kind: "document" | "image" | "audio";
+  size_bytes: number;
+  char_count: number;
+  created_at: string;
+}
+
+/** Upload one file (document/image/audio, ≤10 MB) for use as chat context. */
+export async function uploadChatAttachment(
+  file: { uri: string; name: string; mimeType?: string },
+  token?: string | null,
+): Promise<ChatAttachment> {
+  const form = new FormData();
+  form.append("file", {
+    uri: file.uri,
+    name: file.name,
+    type: file.mimeType ?? "application/octet-stream",
+  } as unknown as Blob);
+  const res = await apiFetch("/chat/attachments", { method: "POST", token, body: form });
+  if (!res.ok) {
+    const detail = await safeDetail(res);
+    throw new ApiError(detail ?? `Échec de l'envoi du fichier (${res.status})`, res.status);
+  }
+  return (await res.json()) as ChatAttachment;
 }
 
 export interface ChatResponse {
@@ -229,10 +258,8 @@ export interface UsageResponse {
   tier: Tier;
   daily_budget: number; // backward-compatible alias of daily_token_budget
   daily_token_budget: number;
-  daily_request_budget: number;
   today: { tokens_in: number; tokens_out: number; requests: number };
   remaining_tokens: number;
-  remaining_requests: number;
   credits: CreditsState;
   history: UsageDay[]; // last 30 days, most recent first; zero-activity days omitted
 }
@@ -714,7 +741,6 @@ export interface Plan {
   purchasable: boolean;
   highlight: boolean;
   monthly_credits: number;
-  daily_request_budget: number;
   perks: string[];
 }
 
@@ -1087,6 +1113,18 @@ export interface ArticleIndexEntry {
   preview: string;
 }
 
+export interface SourceContentBlock {
+  page: number | null;
+  text: string;
+}
+
+/** Full text of a document in reading order (GET /sources/{id}/content). */
+export interface SourceContent {
+  document_id: string;
+  structured: boolean;
+  blocks: SourceContentBlock[];
+}
+
 /** One chunk returned by the article lookup endpoint (backend ArticleChunk). */
 export interface ArticleChunk {
   chunk_id: string;
@@ -1137,6 +1175,19 @@ export async function listArticles(
     throw new ApiError(detail ?? `Échec du chargement des articles (${res.status})`, res.status);
   }
   return (await res.json()) as ArticleIndexEntry[];
+}
+
+/** Full text of a document in reading order (parent chunks only). */
+export async function getSourceContent(
+  documentId: string,
+  token?: string | null,
+): Promise<SourceContent> {
+  const res = await apiFetch(`/sources/${encodeURIComponent(documentId)}/content`, { token });
+  if (!res.ok) {
+    const detail = await safeDetail(res);
+    throw new ApiError(detail ?? `Échec du chargement du texte (${res.status})`, res.status);
+  }
+  return (await res.json()) as SourceContent;
 }
 
 /** Full text of one article (all its chunks, in document order). */

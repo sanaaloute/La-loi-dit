@@ -158,11 +158,13 @@ catalog remain active, while `LEGAL_AI_RATE_LIMIT_PER_MINUTE` is the
 **anonymous/IP** default. Invalid or expired tokens also fall back to that
 anonymous IP bucket.
 
-Metered accounts share one daily budget: **30 requests and 5 000 000 tokens**.
-Admins can change both values globally in the Quotas tab or through
-`GET/PATCH /api/v1/admin/settings/daily-budgets`; the override is persisted as
-`daily_budgets`. Anonymous callers are not daily-metered and remain protected
-by the IP rate limits.
+Metered accounts are capped by the monthly AI-credit allotment of their
+subscription tier (gratuit 60, pro 500, cabinet 1500 credits, renewed every
+30 days); a shared 5 000 000-token daily ceiling stays as a silent anti-abuse
+backstop. Quotas derive from the subscription tier only — there is no admin
+override; per-tier values can be adjusted at the ops level via
+`LEGAL_AI_TIER_CATALOG_JSON`. Anonymous callers are not daily-metered and
+remain protected by the IP rate limits.
 
 ## Scaling workers
 

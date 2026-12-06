@@ -2,7 +2,9 @@
 
 The business contract: 1 credit = $0.01 of model list-price cost; monthly
 allotments (60/500/1500) are sized for a ≥30% margin on the XOF subscription
-prices; Cabinet is the only tier with frontier (Claude) synthesis.
+prices. All tiers currently run DeepSeek v4 Flash on every role (OpenRouter
+account restriction on OpenAI/Google/Anthropic models); Claude returns as the
+Cabinet synthesis once the restriction lifts.
 """
 
 import asyncio
@@ -42,12 +44,12 @@ def _user(user_id: str = "u1", tier: str = "gratuit", role: str = "user"):
 
 
 def test_credit_value_matches_openrouter_prices(openrouter_settings):
-    # Claude Sonnet: 22k in / 4.9k out -> 0.066 + 0.0735 -> ~14.6 credits
+    # Claude Sonnet (frontier fallback): 22k in / 4.9k out -> 0.066 + 0.0735 -> ~14.6 credits
     claude = pricing.credits_for_usage("openrouter/anthropic/claude-sonnet-4.5", 22000, 4900)
     assert 14.0 < claude < 15.5
-    # DeepSeek: same volume -> ~1.1 credits (the Pro volume engine)
-    deepseek = pricing.credits_for_usage("openrouter/deepseek/deepseek-chat-v3.1", 22000, 4900)
-    assert 1.0 < deepseek < 1.3
+    # DeepSeek v4 Flash: same volume -> ~0.30 credits (the volume engine on every tier)
+    deepseek = pricing.credits_for_usage("openrouter/deepseek/deepseek-v4-flash", 22000, 4900)
+    assert 0.25 < deepseek < 0.35
     # Unknown model bills at frontier prices: never under-charge.
     assert pricing.credits_for_usage("brand-new-model", 22000, 4900) == pytest.approx(claude)
 
@@ -77,11 +79,13 @@ def test_metered_credits_delta(openrouter_settings):
 
 
 def test_tier_lineups(openrouter_settings):
-    assert role_model_configs(openrouter_settings, "gratuit")["synthesis"]["model"] == "deepseek/deepseek-chat-v3.1"
-    assert role_model_configs(openrouter_settings, "pro")["synthesis"]["model"] == "deepseek/deepseek-chat-v3.1"
-    cabinet = role_model_configs(openrouter_settings, "cabinet")
-    assert cabinet["synthesis"]["model"] == "anthropic/claude-sonnet-4.5"
-    assert cabinet["analysis"]["model"] == "deepseek/deepseek-chat-v3.1"
+    # DeepSeek v4 Flash on every role and every tier while the OpenRouter
+    # account restriction on OpenAI/Google/Anthropic models lasts.
+    for tier in ("gratuit", "pro", "cabinet"):
+        configs = role_model_configs(openrouter_settings, tier)
+        assert {role: cfg["model"] for role, cfg in configs.items()} == {
+            role: "deepseek/deepseek-v4-flash" for role in configs
+        }
 
 
 def test_tier_allotments(openrouter_settings):
@@ -196,14 +200,12 @@ def test_check_budget_allows_loaded_balance_and_admins(openrouter_settings):
     asyncio.run(check_budget(store, _user(uid, "gratuit", role="admin"), openrouter_settings))
 
 
-def test_per_tier_daily_request_budget(openrouter_settings):
+def test_check_budget_has_no_daily_request_cap(openrouter_settings):
+    """Requests are unlimited: only credits and the token backstop cap usage."""
     store = _make_store(openrouter_settings)
     record = asyncio.run(store.create_user("eve@example.com", "password123"))
     uid = record.id
 
-    for _ in range(30):  # gratuit daily cap
+    for _ in range(300):  # far above any former per-tier daily cap
         asyncio.run(store.record_usage(uid, 1, 1))
-    with pytest.raises(QuotaExceededError):
-        asyncio.run(check_budget(store, _user(uid, "gratuit"), openrouter_settings))
-    # The same usage fits the pro daily budget (200).
-    asyncio.run(check_budget(store, _user(uid, "pro"), openrouter_settings))
+    asyncio.run(check_budget(store, _user(uid, "gratuit"), openrouter_settings))  # no raise

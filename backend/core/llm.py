@@ -89,22 +89,25 @@ ROLE_MODEL_CONFIGS: dict[str, dict[str, Any]] = {
 }
 
 
-# Per-tier role models on multi-model providers (OpenRouter): one cheap,
-# strong model for every role on Gratuit/Pro; frontier synthesis stays the
-# Cabinet privilege. These deltas apply AFTER the global env overrides, so
-# Cabinet keeps its model even when LEGAL_AI_LLM_MODEL_SYNTHESIS is set.
+# Per-tier role models on multi-model providers (OpenRouter): DeepSeek v4
+# Flash for every role on every tier for now. The Cabinet frontier synthesis
+# (anthropic/claude-sonnet-4.5) is TEMPORARILY replaced by v4 Flash too:
+# OpenAI/Google/Anthropic models are restricted on our OpenRouter account —
+# restore Claude as the Cabinet synthesis once the restriction is lifted.
+# These deltas apply AFTER the global env overrides, so Cabinet keeps its
+# model even when LEGAL_AI_LLM_MODEL_SYNTHESIS is set.
 _TIER_DEEPSEEK = {
-    "router": "deepseek/deepseek-chat-v3.1",
-    "classification": "deepseek/deepseek-chat-v3.1",
-    "planner": "deepseek/deepseek-chat-v3.1",
-    "analysis": "deepseek/deepseek-chat-v3.1",
-    "synthesis": "deepseek/deepseek-chat-v3.1",
+    "router": "deepseek/deepseek-v4-flash",
+    "classification": "deepseek/deepseek-v4-flash",
+    "planner": "deepseek/deepseek-v4-flash",
+    "analysis": "deepseek/deepseek-v4-flash",
+    "synthesis": "deepseek/deepseek-v4-flash",
 }
 TIER_ROLE_MODELS: dict[str, dict[str, dict[str, str]]] = {
     "openrouter": {
         "gratuit": dict(_TIER_DEEPSEEK),
         "pro": dict(_TIER_DEEPSEEK),
-        "cabinet": {**_TIER_DEEPSEEK, "synthesis": "anthropic/claude-sonnet-4.5"},
+        "cabinet": dict(_TIER_DEEPSEEK),
     },
 }
 

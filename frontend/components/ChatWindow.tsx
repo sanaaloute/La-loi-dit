@@ -10,11 +10,14 @@ import {
   FileSearch,
   History,
   Loader2,
+  Mic,
+  Paperclip,
   Quote,
   Square,
   ThumbsDown,
   ThumbsUp,
   User,
+  X,
 } from "lucide-react";
 import { type NodeStatus } from "@/components/AgentTimeline";
 import AnswerDetailsModal, { type AnswerDetailsTab } from "@/components/AnswerDetailsModal";
@@ -38,6 +41,7 @@ import {
   setSessionId,
   streamChat,
   submitFeedback,
+  uploadChatAttachment,
   type ChatResponse,
   type ChatSessionDetail,
   type StreamEvent,
@@ -57,10 +61,54 @@ interface Message {
   quota?: boolean;
   feedback?: "thumbs-up" | "thumbs-down";
   feedbackPending?: boolean;
+  /** Files attached to a user message (shown as chips under the bubble). */
+  attachments?: { name: string; kind: string }[];
 }
 
 /** Questions are capped in words (matches backend input_max_words). */
 const MAX_WORDS = 200;
+
+/** Chat attachments (pro/cabinet): at most 3 files, 10 MB each — mirrors
+ * backend/core/config.py (chat_attachment_max_files/max_bytes) and
+ * backend/core/attachments.py (allowed extensions). Videos are rejected. */
+const MAX_ATTACHMENTS = 3;
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const ATTACHMENT_EXTENSIONS = [
+  "pdf", "docx", "txt", "md", "markdown", "csv", "xlsx", "xls",
+  "png", "jpg", "jpeg", "webp",
+  "mp3", "m4a", "wav", "ogg", "opus", "webm", "aac", "flac", "aiff",
+];
+
+/** File staged in the composer: uploading, ready (server id known), or
+ * failed (kept so the user sees what went wrong and can dismiss it). */
+interface PendingAttachment {
+  id?: string;
+  name: string;
+  kind: string;
+  status: "uploading" | "ready" | "error";
+  error?: string;
+}
+
+/** Browser speech recognition (live dictation into the composer). Available
+ * on Chromium/WebKit; hidden everywhere else. */
+interface SpeechRecognitionInstance {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  start(): void;
+  stop(): void;
+  onresult: ((e: { resultIndex: number; results: { isFinal: boolean; 0: { transcript: string } }[] }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
+
+function speechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as Record<string, unknown>;
+  return (w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null) as SpeechRecognitionCtor | null;
+}
 
 function countWords(text: string): number {
   const trimmed = text.trim();
@@ -303,6 +351,21 @@ export default function ChatWindow({
   // Chain-of-thought accumulated from reasoning_delta frames for the in-flight
   // run; carried onto the final message so it stays readable above the answer.
   const streamThinkingRef = useRef("");
+
+  // Attachments staged in the composer (uploaded immediately, ids sent with
+  // the next question). `attachNotice` carries validation/upload errors; when
+  // it links to /tarifs the backend rejected the tier (403 = gratuit).
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  const [attachNotice, setAttachNotice] = useState<{ text: string; upsell: boolean } | null>(null);
+  // Live dictation (Web Speech API): interim results land in the composer,
+  // finals append permanently. Unsupported browsers hide the mic button.
+  const [dictating, setDictating] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  // Pre-final dictation text: committed into `input` only when a final
+  // transcript arrives, so stopping mid-sentence never leaves stray words.
+  const dictationBaseRef = useRef("");
+  const speechSupported = typeof window !== "undefined" && speechRecognitionCtor() !== null;
 
   useEffect(() => {
     const stored = getSessionId();
@@ -686,6 +749,114 @@ export default function ChatWindow({
     abortRef.current?.abort();
   }, [sessionId, token]);
 
+  const handleFiles = useCallback(
+    (files: FileList | File[]) => {
+      const list = Array.from(files).slice(0, MAX_ATTACHMENTS - attachments.length);
+      setAttachNotice(null);
+      for (const file of list) {
+        const ext = (file.name.split(".").pop() ?? "").toLowerCase();
+        if (!ATTACHMENT_EXTENSIONS.includes(ext)) {
+          setAttachNotice({
+            text: `« ${file.name} » : format non pris en charge (documents, images ou audio uniquement).`,
+            upsell: false,
+          });
+          continue;
+        }
+        if (file.size > MAX_ATTACHMENT_BYTES) {
+          setAttachNotice({ text: `« ${file.name} » dépasse la limite de 10 Mo.`, upsell: false });
+          continue;
+        }
+        const staged: PendingAttachment = {
+          name: file.name,
+          kind: ext,
+          status: "uploading",
+        };
+        setAttachments((prev) => [...prev, staged]);
+        if (!token) {
+          setAttachments((prev) =>
+            prev.map((a) => (a.name === file.name && a.status === "uploading" ? { ...a, status: "error", error: "Session expirée" } : a)),
+          );
+          continue;
+        }
+        void uploadChatAttachment(file, token)
+          .then((res) => {
+            setAttachments((prev) =>
+              prev.map((a) =>
+                a.name === file.name && a.status === "uploading"
+                  ? { ...a, id: res.id, kind: res.kind, status: "ready" }
+                  : a,
+              ),
+            );
+          })
+          .catch((err: unknown) => {
+            const message = err instanceof Error ? err.message : "Échec de l'envoi";
+            const upsell = err instanceof ApiError && err.status === 403;
+            setAttachNotice({ text: message, upsell });
+            setAttachments((prev) =>
+              prev.map((a) =>
+                a.name === file.name && a.status === "uploading"
+                  ? { ...a, status: "error", error: message }
+                  : a,
+              ),
+            );
+          });
+      }
+    },
+    [attachments.length, token],
+  );
+
+  const removeAttachment = useCallback((name: string, status: string) => {
+    setAttachments((prev) => {
+      const index = prev.findIndex((a) => a.name === name && a.status === status);
+      if (index === -1) return prev;
+      return [...prev.slice(0, index), ...prev.slice(index + 1)];
+    });
+  }, []);
+
+  const toggleDictation = useCallback(() => {
+    if (dictating) {
+      recognitionRef.current?.stop();
+      return;
+    }
+    const Ctor = speechRecognitionCtor();
+    if (!Ctor) return;
+    const rec = new Ctor();
+    rec.lang = "fr-FR";
+    rec.continuous = true;
+    rec.interimResults = true;
+    dictationBaseRef.current = input;
+    rec.onresult = (e) => {
+      let finals = "";
+      let interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const transcript = e.results[i][0].transcript;
+        if (e.results[i].isFinal) finals += transcript;
+        else interim += transcript;
+      }
+      const base = dictationBaseRef.current;
+      const committed = finals ? `${base}${base && !base.endsWith(" ") ? " " : ""}${finals}` : base;
+      dictationBaseRef.current = committed;
+      setInput(interim ? `${committed}${committed && !committed.endsWith(" ") ? " " : ""}${interim}` : committed);
+    };
+    rec.onerror = () => setDictating(false);
+    rec.onend = () => {
+      setDictating(false);
+      recognitionRef.current = null;
+    };
+    recognitionRef.current = rec;
+    setDictating(true);
+    rec.start();
+  }, [dictating, input]);
+
+  // Stop dictation when a run starts (send clears the input) or on unmount.
+  useEffect(() => {
+    if (busy && dictating) recognitionRef.current?.stop();
+    return () => {
+      recognitionRef.current?.stop();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy]);
+
   const send = useCallback(async (override?: string) => {
     const query = (override ?? input).trim();
     // A prompt can never be submitted without an authenticated session, nor
@@ -712,12 +883,31 @@ export default function ChatWindow({
     setBusy(true);
     setStatuses(emptyStatuses());
     pinnedRef.current = true; // a new question re-pins the follow-the-stream scroll
-    setMessages((prev) => [...prev, { id: nextId(), role: "user", text: query, ts: new Date().toISOString() }]);
+    // Only READY uploads are sent; failed/still-uploading chips are dropped
+    // (they never reach the backend). The cleared composer state keeps the
+    // file names so the user message can display them as chips.
+    const readyAttachments = attachments.filter((a) => a.status === "ready" && a.id);
+    const sentMeta = readyAttachments.map((a) => ({ name: a.name, kind: a.kind }));
+    setAttachments([]);
+    setAttachNotice(null);
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: nextId(),
+        role: "user",
+        text: query,
+        ts: new Date().toISOString(),
+        ...(sentMeta.length ? { attachments: sentMeta } : {}),
+      },
+    ]);
 
     const request = {
       query,
       session_id: sid,
       language: "fr",
+      ...(readyAttachments.length
+        ? { attachment_ids: readyAttachments.map((a) => a.id as string) }
+        : {}),
     };
     const sendStart = Date.now();
     inFlightRef.current = { sid, sendStart, query };
@@ -856,7 +1046,7 @@ export default function ChatWindow({
       inFlightRef.current = null;
       setBusy(false);
     }
-  }, [input, busy, sessionId, token, markNodeDone, markNodeRunning, acceptResponse, appendDelta, appendReasoning, resetDelta, discardStreamingMessage, attemptRecovery, failWith, quotaReached, interrupted]);
+  }, [input, busy, sessionId, token, attachments, markNodeDone, markNodeRunning, acceptResponse, appendDelta, appendReasoning, resetDelta, discardStreamingMessage, attemptRecovery, failWith, quotaReached, interrupted]);
 
   function newConversation() {
     setMessages([]);
@@ -942,16 +1132,119 @@ export default function ChatWindow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [persona, showInlineInput]);
 
+  // Single-line input that grows with content (capped), so the text and the
+  // vertically centered submit button stay aligned at every size.
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const ta = inputRef.current;
+    if (!ta) return;
+    ta.style.height = "auto";
+    ta.style.height = `${Math.min(ta.scrollHeight, 176)}px`;
+  }, [input]);
+
   const inputForm = (
     <div className="mx-auto w-full max-w-3xl">
-      <div className="relative">
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept={ATTACHMENT_EXTENSIONS.map((e) => `.${e}`).join(",")}
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files?.length) handleFiles(e.target.files);
+          // Allow re-selecting the same file after removal.
+          e.target.value = "";
+        }}
+      />
+      {attachments.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-1.5">
+          {attachments.map((att) => (
+            <span
+              key={`${att.name}-${att.status}`}
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] ${
+                att.status === "error"
+                  ? "border-red-700/30 bg-red-700/10 text-red-700"
+                  : att.status === "uploading"
+                    ? "border-gray-200 bg-gray-50 text-gray-400"
+                    : "border-accent/25 bg-accent/5 text-gray-600"
+              }`}
+            >
+              {att.status === "uploading" ? (
+                <Loader2 className="h-3 w-3 animate-spin text-gray-400" />
+              ) : (
+                <Paperclip className={`h-3 w-3 ${att.status === "error" ? "text-red-700" : "text-accent"}`} />
+              )}
+              {att.name}
+              {att.status !== "uploading" && (
+                <button
+                  type="button"
+                  onClick={() => removeAttachment(att.name, att.status)}
+                  aria-label={`Retirer ${att.name}`}
+                  className="ml-0.5 text-gray-400 transition-colors hover:text-gray-600"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </span>
+          ))}
+        </div>
+      )}
+      {attachNotice && (
+        <p className="mb-2 text-xs text-red-700">
+          {attachNotice.text}
+          {attachNotice.upsell && (
+            <>
+              {" "}
+              <a href="/tarifs" className="font-medium underline underline-offset-2">
+                Passer à Pro ou Cabinet
+              </a>
+            </>
+          )}
+        </p>
+      )}
+      <div className="flex items-center gap-2 rounded-2xl border border-gray-200 bg-white p-2 shadow-lg">
+      <div className="flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          onClick={() => {
+            if (attachments.length >= MAX_ATTACHMENTS) {
+              setAttachNotice({ text: `${MAX_ATTACHMENTS} fichiers maximum par question.`, upsell: false });
+              return;
+            }
+            fileInputRef.current?.click();
+          }}
+          disabled={busy}
+          title="Joindre un document, une image ou un audio (Pro / Cabinet, 10 Mo max)"
+          aria-label="Joindre un fichier"
+          className="flex h-9 w-9 items-center justify-center rounded-xl text-gray-400 transition-colors hover:bg-gray-100 hover:text-accent disabled:opacity-50"
+        >
+          <Paperclip className="h-4 w-4" />
+        </button>
+        {speechSupported && (
+          <button
+            type="button"
+            onClick={toggleDictation}
+            disabled={busy}
+            title={dictating ? "Arrêter la dictée" : "Dicter votre question"}
+            aria-label={dictating ? "Arrêter la dictée" : "Dicter votre question"}
+            className={`flex h-9 w-9 items-center justify-center rounded-xl transition-colors disabled:opacity-50 ${
+              dictating
+                ? "bg-accent/10 text-accent"
+                : "text-gray-400 hover:bg-gray-100 hover:text-accent"
+            }`}
+          >
+            <Mic className="h-4 w-4" />
+          </button>
+        )}
+      </div>
       <textarea
+        ref={inputRef}
         value={input}
         onChange={(e) => setInput(e.target.value)}
         onKeyDown={handleKeyDown}
-        rows={2}
+        rows={1}
         placeholder="Posez votre question."
-        className="ring-none-focus w-full resize-none rounded-xl border border-gray-200 bg-white py-3 pl-4 pr-14 text-sm text-gray-900 placeholder:text-gray-400 focus:border-accent/60 focus:bg-white focus:outline-none disabled:opacity-60"
+        className="ring-none-focus max-h-44 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-2.5 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none disabled:opacity-60"
         disabled={busy}
       />
       {busy ? (
@@ -960,9 +1253,10 @@ export default function ChatWindow({
           onClick={stop}
           title="Arrêter la génération"
           aria-label="Arrêter la génération"
-          className="absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-red-700 text-white transition-colors hover:bg-red-800"
+          className="flex shrink-0 items-center gap-2 rounded-xl bg-red-700 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-red-800"
         >
           <Square className="h-4 w-4" />
+          <span className="hidden sm:inline">Arrêter</span>
         </button>
       ) : (
         <button
@@ -971,13 +1265,10 @@ export default function ChatWindow({
           disabled={input.trim().length === 0 || wordCount > MAX_WORDS}
           title={wordCount > MAX_WORDS ? `Limite de ${MAX_WORDS} mots dépassée` : "Envoyer"}
           aria-label="Envoyer"
-          className={`absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full transition-colors ${
-            input.trim().length === 0 || wordCount > MAX_WORDS
-              ? "cursor-not-allowed bg-gray-200 text-gray-400"
-              : "bg-accent text-white hover:bg-accent-hover"
-          }`}
+          className="flex shrink-0 items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
         >
           <ArrowUp className="h-4 w-4" />
+          <span className="hidden sm:inline">Envoyer</span>
         </button>
       )}
       </div>
@@ -1073,6 +1364,19 @@ export default function ChatWindow({
                     <div key={msg.id} id={`msg-${msg.id}`} className="flex justify-end gap-3">
                       <div className="max-w-[85%] rounded-2xl rounded-br-sm border border-accent/20 bg-accent/5 px-4 py-3 text-sm text-gray-900 shadow-panel sm:max-w-[75%]">
                         {msg.text}
+                        {msg.attachments && msg.attachments.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {msg.attachments.map((att) => (
+                              <span
+                                key={att.name}
+                                className="inline-flex items-center gap-1 rounded-md border border-accent/25 bg-white/70 px-2 py-0.5 text-[11px] text-gray-600"
+                              >
+                                <Paperclip className="h-3 w-3 text-accent" />
+                                {att.name}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                         {msg.ts && (
                           <div className="mt-1 text-right text-[10px] text-gray-400">{formatMessageTime(msg.ts)}</div>
                         )}
@@ -1189,6 +1493,7 @@ export default function ChatWindow({
                               answer={msg.response.answer.answer}
                               citations={msg.response.answer.citations}
                               confidence={msg.response.answer.confidence}
+                              sessionId={msg.response.session_id}
                               token={token}
                             />
                             {msg.response.trace_id && (

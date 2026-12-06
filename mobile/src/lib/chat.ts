@@ -36,6 +36,8 @@ export interface ChatMessage {
   quota?: boolean;
   feedback?: "thumbs-up" | "thumbs-down";
   feedbackPending?: boolean;
+  /** Files attached to a user message (shown as chips under the bubble). */
+  attachments?: { name: string; kind: string }[];
 }
 
 export interface ChatSnapshot {
@@ -614,7 +616,11 @@ export class ChatEngine {
   // Send
   // -------------------------------------------------------------------------
 
-  async send(query: string, scenarioDate?: string | null): Promise<void> {
+  async send(
+    query: string,
+    scenarioDate?: string | null,
+    attachments?: { id: string; name: string; kind: string }[],
+  ): Promise<void> {
     const text = query.trim();
     // A prompt can never be submitted without an authenticated session, nor
     // beyond the word limit.
@@ -641,7 +647,15 @@ export class ChatEngine {
       statuses: emptyStatuses(),
       messages: [
         ...this.snapshot.messages,
-        { id: nextId(), role: "user", text, ts: new Date().toISOString() },
+        {
+          id: nextId(),
+          role: "user",
+          text,
+          ts: new Date().toISOString(),
+          ...(attachments?.length
+            ? { attachments: attachments.map((a) => ({ name: a.name, kind: a.kind })) }
+            : {}),
+        },
       ],
     });
     this.startProgressPoll();
@@ -652,6 +666,7 @@ export class ChatEngine {
       language: "fr",
       // "Loi en vigueur au …" scenario: answer as of this date (YYYY-MM-DD).
       scenario_date: scenarioDate ?? undefined,
+      attachment_ids: attachments?.length ? attachments.map((a) => a.id) : undefined,
     };
     const sendStart = Date.now();
     this.inFlight = { sid, sendStart, query: text };

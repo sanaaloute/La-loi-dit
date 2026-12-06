@@ -635,6 +635,9 @@ class UserStore:
             await session.execute(
                 delete(TABLES["push_tokens"]).where(TABLES["push_tokens"].c.user_id == user_id)
             )
+            await session.execute(
+                delete(TABLES["chat_attachments"]).where(TABLES["chat_attachments"].c.user_id == user_id)
+            )
             await session.commit()
         return True
 
@@ -962,6 +965,33 @@ class UserStore:
             "created_at": row.created_at or "",
         }
 
+    async def count_shares(self, user_id: str) -> int:
+        """Number of share tokens of one user (0 when DB down)."""
+        if not await self._ensure_db():
+            return 0
+        from sqlalchemy import func, select
+
+        t = TABLES["shared_answers"]
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(func.count()).select_from(t).where(t.c.user_id == user_id)
+            )
+            return int(result.scalar() or 0)
+
+    async def delete_share(self, user_id: str, token: str) -> bool:
+        """Delete one share token (owner-scoped); False when unknown/DB down."""
+        if not await self._ensure_db():
+            return False
+        from sqlalchemy import delete
+
+        t = TABLES["shared_answers"]
+        async with self._session_factory() as session:
+            result = await session.execute(
+                delete(t).where(t.c.token == token, t.c.user_id == user_id)
+            )
+            await session.commit()
+            return bool(result.rowcount)
+
     # ------------------------------------------------------------------
     # Push tokens
     # ------------------------------------------------------------------
@@ -1189,6 +1219,81 @@ class UserStore:
             updated = self._payment_row(row)
             updated.update({k: v for k, v in values.items() if k != "raw_json"})
             return updated, True
+
+    # ------------------------------------------------------------------
+    # Chat attachments (pro/cabinet uploads, short-lived)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _attachment_row(r: Any) -> dict[str, Any]:
+        return {
+            "id": r.id,
+            "user_id": r.user_id,
+            "name": r.name or "",
+            "kind": r.kind or "",
+            "mime": r.mime or "",
+            "size_bytes": int(r.size_bytes or 0),
+            "status": r.status or "ready",
+            "error": r.error or "",
+            "text": r.text or "",
+            "char_count": int(r.char_count or 0),
+            "created_at": r.created_at or "",
+        }
+
+    async def add_attachment(self, user_id: str, record: dict[str, Any]) -> Optional[dict[str, Any]]:
+        """Insert one chat attachment row; returns it (None when DB down)."""
+        if not await self._ensure_db():
+            return None
+        row = {
+            "id": record.get("id") or uuid.uuid4().hex,
+            "user_id": user_id,
+            "name": record.get("name", ""),
+            "kind": record.get("kind", ""),
+            "mime": record.get("mime", ""),
+            "size_bytes": int(record.get("size_bytes", 0)),
+            "status": record.get("status", "ready"),
+            "error": record.get("error", ""),
+            "text": record.get("text", ""),
+            "char_count": int(record.get("char_count", 0)),
+            "created_at": _utcnow_iso(),
+        }
+        async with self._session_factory() as session:
+            await session.execute(TABLES["chat_attachments"].insert(), row)
+            await session.commit()
+        return row
+
+    async def get_attachments(self, user_id: str, ids: list[str]) -> list[dict[str, Any]]:
+        """Owner-scoped lookup of several attachments ([] when DB down)."""
+        if not ids or not await self._ensure_db():
+            return []
+        from sqlalchemy import select
+
+        t = TABLES["chat_attachments"]
+        async with self._session_factory() as session:
+            rows = (
+                await session.execute(
+                    select(t).where(t.c.user_id == user_id).where(t.c.id.in_(ids))
+                )
+            ).all()
+        return [self._attachment_row(r) for r in rows]
+
+    async def delete_expired_attachments(self, ttl_hours: int) -> int:
+        """Remove attachment rows older than the TTL; returns the count."""
+        if not await self._ensure_db():
+            return 0
+        from sqlalchemy import delete
+
+        cutoff = datetime.fromtimestamp(
+            time.time() - max(1, ttl_hours) * 3600, tz=timezone.utc
+        ).isoformat()
+        async with self._session_factory() as session:
+            result = await session.execute(
+                delete(TABLES["chat_attachments"]).where(
+                    TABLES["chat_attachments"].c.created_at < cutoff
+                )
+            )
+            await session.commit()
+        return int(result.rowcount or 0)
 
     # ------------------------------------------------------------------
     # Token metering (per-day usage rows)

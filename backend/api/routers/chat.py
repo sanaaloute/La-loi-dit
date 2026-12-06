@@ -30,7 +30,7 @@ import uuid
 from datetime import date, datetime, timezone
 from typing import Any, AsyncIterator, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 from langchain_core.callbacks import AsyncCallbackHandler
 from pydantic import BaseModel, ValidationError
@@ -39,8 +39,10 @@ from backend.agents.query_router import is_direct_shortcut
 from backend.agents.response_generator import response_generator_node
 from backend.api.deps import get_ctx, get_graph, require_user
 from backend.core.answer_cache import AnswerCache, cache_identity, is_cacheable
+from backend.core.attachments import AttachmentError, attachment_chunks, accepted_types_label, classify_extension, extract_attachment
 from backend.core.config import Settings
-from backend.core import pricing
+from backend.core import plans, pricing
+from backend.core.exceptions import QuotaExceededError
 from backend.core.model_router import check_budget, resolve_llm, resolve_model_entry
 from backend.core.models import ChatMessage, ChatRequest, ChatResponse, FinalAnswer, Role, parse_answer_json
 from backend.core.state import GraphState
@@ -343,16 +345,70 @@ def _prompt_user_id(user: TokenPayload) -> str:
     return "anonymous"
 
 
-def _make_state(payload: ChatRequest, user_sub: str) -> GraphState:
+async def _session_allowed(ctx: Any, payload: ChatRequest, user_sub: str) -> bool:
+    """False when ``payload.session_id`` belongs to a different user.
+
+    Session ids are client-generated: without this check, knowing a victim's
+    session id would let a caller pull the victim's history into their own
+    chat context (context_agent.load_buffer is keyed by session id) and
+    append into it. Unknown sessions may be claimed by the caller; a store
+    hiccup fails open so history checks never break the chat path.
+    """
+    if not payload.session_id or getattr(ctx, "memory", None) is None:
+        return True
+    try:
+        owner = await ctx.memory.session_owner(payload.session_id)
+    except Exception:
+        return True
+    return owner is None or owner == user_sub
+
+
+def _make_state(
+    payload: ChatRequest,
+    user_sub: str,
+    attachments: Optional[list[Any]] = None,
+) -> GraphState:
     from backend.workflows.graph import initial_state
 
-    return initial_state(
+    # ``user_sub`` is ALWAYS the JWT-derived identity computed by
+    # ``_state_user_id`` — never ``payload.user_id``: the client-supplied id
+    # is deprecated and ignored here so a forged one cannot read another
+    # user's memories or write into another user's history.
+    state = initial_state(
         payload.query,
         session_id=payload.session_id,
-        user_id=payload.user_id or user_sub,
+        user_id=user_sub,
         language=payload.language,
         scenario_date=payload.scenario_date.isoformat() if payload.scenario_date else None,
     )
+    if attachments:
+        # UPLOADED_DOCUMENT chunks ride the whole pipeline: retrieval_merge
+        # keeps state evidence, and their authority (below legal sources) makes
+        # the corpus win any conflict with the user's own documents.
+        state["evidence"] = list(attachments)
+    return state
+
+
+async def _attachment_chunks(
+    ctx: Any,
+    payload: ChatRequest,
+    user: TokenPayload,
+    settings: Settings,
+) -> list[Any]:
+    """Load the caller's chat attachments as evidence chunks (tier-gated)."""
+    ids = [a for a in payload.attachment_ids if a]
+    if not ids:
+        return []
+    if not plans.attachments_allowed(user.tier or ""):
+        raise HTTPException(
+            status_code=403,
+            detail="Les pièces jointes sont réservées aux offres Pro et Cabinet.",
+        )
+    ids = ids[: settings.chat_attachment_max_files]
+    if not user.user_id or ctx.user_store is None:
+        return []
+    rows = await ctx.user_store.get_attachments(user.user_id, ids)
+    return attachment_chunks(rows)
 
 
 def _merge_update(merged: dict[str, Any], update: dict[str, Any]) -> None:
@@ -539,6 +595,121 @@ def _enforce_word_limit(query: str, settings: Settings) -> None:
         )
 
 
+class AttachmentOut(BaseModel):
+    """Public view of one uploaded chat attachment."""
+
+    id: str
+    name: str
+    kind: str
+    size_bytes: int
+    char_count: int
+    created_at: str
+
+
+@router.post("/chat/attachments", response_model=AttachmentOut, status_code=201)
+async def upload_chat_attachment(
+    request: Request,
+    file: UploadFile = File(...),
+    user: TokenPayload = Depends(require_user),
+) -> AttachmentOut:
+    """Upload one document/image/audio file for use in chat (pro/cabinet).
+
+    The file content is extracted immediately (text, OCR, transcription) and
+    stored short-lived; its id can then be passed as ``attachment_ids`` to the
+    chat endpoints. Video files are never accepted.
+    """
+    if not user.user_id:
+        raise HTTPException(status_code=400, detail="registered account required")
+    if not plans.attachments_allowed(user.tier or ""):
+        raise HTTPException(
+            status_code=403,
+            detail="Les pièces jointes sont réservées aux offres Pro et Cabinet. "
+            "Passez à une offre supérieure pour joindre des fichiers.",
+        )
+    ctx = get_ctx(request)
+    settings: Settings = ctx.settings
+    max_bytes = settings.chat_attachment_max_bytes
+    too_large = f"Fichier trop volumineux (max {max_bytes // (1024 * 1024)} Mo)"
+    content_length = request.headers.get("content-length")
+    if (
+        content_length
+        and content_length.isdigit()
+        and int(content_length) > max_bytes + 1024 * 256
+    ):
+        raise HTTPException(status_code=413, detail=too_large)
+
+    if (file.content_type or "").startswith("video/"):
+        raise HTTPException(
+            status_code=415,
+            detail="Les vidéos ne sont pas acceptées. "
+            f"Formats acceptés : {accepted_types_label()}.",
+        )
+    original_name = file.filename or "fichier"
+    extension = "." + original_name.rsplit(".", 1)[-1].lower() if "." in original_name else ""
+    if not classify_extension(extension):
+        raise HTTPException(
+            status_code=415,
+            detail=f"Format non pris en charge ({extension or 'inconnu'}). "
+            f"Formats acceptés : {accepted_types_label()}. Les vidéos ne sont pas acceptées.",
+        )
+
+    from backend.core.upload_security import (
+        UploadRejectedError,
+        UploadScannerUnavailableError,
+        UploadTooLargeError,
+        read_capped,
+        validate_upload,
+    )
+
+    try:
+        content = await read_capped(file, max_bytes)
+    except UploadTooLargeError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    if not content:
+        raise HTTPException(status_code=400, detail="Fichier vide.")
+    try:
+        await validate_upload(content, extension, settings)
+    except UploadRejectedError as exc:
+        raise HTTPException(status_code=415, detail=str(exc)) from exc
+    except UploadScannerUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    try:
+        extraction = await extract_attachment(settings, original_name, content)
+    except AttachmentError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    if ctx.user_store is None:
+        raise HTTPException(status_code=503, detail="attachment store unavailable")
+    row = await ctx.user_store.add_attachment(
+        user.user_id,
+        {
+            "name": original_name[:500],
+            "kind": extraction.kind,
+            "mime": file.content_type or "",
+            "size_bytes": len(content),
+            "status": "ready",
+            "text": extraction.text,
+            "char_count": len(extraction.text),
+        },
+    )
+    if row is None:
+        raise HTTPException(status_code=503, detail="attachment store unavailable")
+    # Best-effort expiry sweep piggybacked on each upload.
+    try:
+        await ctx.user_store.delete_expired_attachments(settings.chat_attachment_ttl_hours)
+    except Exception:
+        logger.warning("attachment TTL cleanup failed", exc_info=True)
+    return AttachmentOut(
+        id=row["id"],
+        name=row["name"],
+        kind=row["kind"],
+        size_bytes=row["size_bytes"],
+        char_count=row["char_count"],
+        created_at=row["created_at"],
+    )
+
+
 @router.post("/chat", response_model=ChatResponse)
 async def chat(
     payload: ChatRequest,
@@ -552,7 +723,10 @@ async def chat(
     graph = get_graph(request)
     settings: Settings = ctx.settings
     _enforce_word_limit(payload.query, settings)
-    state = _make_state(payload, _state_user_id(payload, user))
+    attachments = await _attachment_chunks(ctx, payload, user, settings)
+    state = _make_state(payload, _state_user_id(payload, user), attachments)
+    if not await _session_allowed(ctx, payload, state["user_id"]):
+        raise HTTPException(status_code=403, detail="Session inaccessible.")
     await check_budget(ctx.user_store, user, settings)
     entry = resolve_model_entry(ctx, user, payload.model, query=payload.query)
     model_id = entry.id if entry is not None else ""
@@ -590,7 +764,7 @@ async def chat(
     with metrics.time_histogram(metrics.chat_latency_seconds):
         async with traced_chat_run(
             payload.query,
-            user_id=payload.user_id or user.sub,
+            user_id=_prompt_user_id(user),
             session_id=payload.session_id,
             feature="chat",
             settings=settings,
@@ -870,7 +1044,7 @@ async def _stream_events(
 
     async with traced_chat_run(
         payload.query,
-        user_id=payload.user_id or user.sub,
+        user_id=_prompt_user_id(user),
         session_id=payload.session_id,
         feature="chat-stream",
         settings=settings,
@@ -1137,6 +1311,7 @@ async def chat_stream(
     language: Optional[str] = Query(None),
     model: Optional[str] = Query(None),
     scenario_date: Optional[date] = Query(None),
+    attachments: Optional[str] = Query(None),
     user: TokenPayload = Depends(require_role(Role.VIEWER)),
 ) -> StreamingResponse:
     """SSE: per-node updates followed by a final event with the ChatResponse."""
@@ -1146,10 +1321,14 @@ async def chat_stream(
         language=language,
         model=model,
         scenario_date=scenario_date,
+        attachment_ids=[a for a in (attachments or "").split(",") if a],
     )
-    state = _make_state(payload, _state_user_id(payload, user))
     ctx = get_ctx(request)
     settings = ctx.settings
+    chunks = await _attachment_chunks(ctx, payload, user, settings)
+    state = _make_state(payload, _state_user_id(payload, user), chunks)
+    if not await _session_allowed(ctx, payload, state["user_id"]):
+        raise HTTPException(status_code=403, detail="Session inaccessible.")
     _enforce_word_limit(query, settings)
     await check_budget(ctx.user_store, user, settings)
     entry = resolve_model_entry(ctx, user, model, query=query)
@@ -1212,31 +1391,93 @@ async def chat_stream(
     )
 
 
+async def _ws_rate_allow(ctx: Any, settings: Settings, user: TokenPayload, ws: WebSocket) -> bool:
+    """Fixed-window rate limit for WS chat (the HTTP middleware never sees WS).
+
+    Keyed by user id when authenticated, by client IP otherwise. Uses the
+    shared Redis window when available so the limit holds across workers;
+    without Redis (dev) the limit is per-process and permissive by design.
+    """
+    if user.sub != "anonymous":
+        identity = f"ws:user:{user.user_id or user.sub}"
+    else:
+        host = ws.client.host if ws.client else "unknown"
+        identity = f"ws:ip:{host}"
+    cache = getattr(ctx, "cache", None)
+    from backend.core.cache import RedisCache
+
+    if isinstance(cache, RedisCache):
+        from backend.api.middleware import _allow_shared_window
+
+        allowed, _ = await _allow_shared_window(
+            cache, identity, settings.ws_rate_limit_per_minute, 60
+        )
+        return allowed
+    return True
+
+
 @router.websocket("/ws/chat")
 async def ws_chat(ws: WebSocket) -> None:
     """WebSocket: receive one ChatRequest JSON, stream node updates, then the
-    final ChatResponse, then close. Auth: optional `token` query param."""
+    final ChatResponse, then close.
+
+    Auth: the access token rides in the first message's ``token`` field
+    (preferred — keeps credentials out of access logs) or the legacy
+    ``?token=`` query param (deprecated, dropped once the mobile apps
+    migrate). Outside development a valid token is REQUIRED: anonymous
+    callers are rejected before any LLM work, and authenticated callers pass
+    the same budget and rate-limit checks as the HTTP chat endpoints.
+    """
     await ws.accept()
     try:
         ctx = get_ctx(ws)  # type: ignore[arg-type]
         settings: Settings = ctx.settings
-        user_sub = "anonymous"
-        user_role = Role.USER  # anonymous/dev-fallback callers never see the trace
-        token = ws.query_params.get("token")
+        strict_auth = settings.env != "development"
+
+        # First frame doubles as the auth envelope: ``{"token": ..., ...ChatRequest}``.
+        try:
+            data = await asyncio.wait_for(
+                ws.receive_json(), timeout=settings.ws_auth_timeout_seconds
+            )
+        except (asyncio.TimeoutError, WebSocketDisconnect):
+            await ws.close(code=4401)
+            return
+        if not isinstance(data, dict):
+            await ws.send_json({"type": "error", "detail": "invalid payload"})
+            await ws.close(code=4400)
+            return
+        token = ws.query_params.get("token")  # deprecated: credential in the URL/logs
+        inline_token = data.pop("token", None)
+        if isinstance(inline_token, str) and inline_token.strip():
+            token = inline_token.strip()
+
+        token_payload: Optional[TokenPayload] = None
         if token:
             try:
                 from backend.security.jwt import decode_access_token
 
-                token_payload = decode_access_token(token, ctx.settings)
-                user_sub = token_payload.sub
-                user_role = token_payload.role
+                decoded = decode_access_token(token, settings)
+                if decoded.sub != "anonymous":
+                    token_payload = decoded
             except Exception:
-                if ctx.settings.env != "development":
-                    await ws.close(code=4401)
-                    return
-        include_trace = has_role(user_role, Role.ADMIN)
+                token_payload = None
+        if token_payload is None and strict_auth:
+            await ws.close(code=4401)
+            return
 
-        data = await ws.receive_json()
+        # The decoded payload IS the user: DB ``user_id`` claim included, so
+        # budget checks, attachments and history key exactly like the HTTP
+        # endpoints (the old code keyed WS history by the email ``sub``).
+        ws_user = token_payload or TokenPayload(
+            sub="anonymous", role=Role.USER, exp=0, tier="gratuit"
+        )
+        include_trace = has_role(ws_user.role, Role.ADMIN)
+
+        if not await _ws_rate_allow(ctx, settings, ws_user, ws):
+            await ws.send_json({"type": "error", "detail": "rate limit exceeded"})
+            await ws.close(code=4429)
+            return
+
         try:
             payload = ChatRequest(**data)
         except ValidationError as exc:
@@ -1249,24 +1490,38 @@ async def ws_chat(ws: WebSocket) -> None:
             await ws.send_json({"type": "error", "detail": exc.detail})
             await ws.close(code=4400)
             return
+        try:
+            await check_budget(ctx.user_store, ws_user, settings)
+        except QuotaExceededError as exc:
+            await ws.send_json({"type": "error", "detail": str(exc)})
+            await ws.close(code=4429)
+            return
+        # Anonymous dev chats keep their ephemeral client-supplied id.
+        user_sub = _state_user_id(payload, ws_user)
+        if not await _session_allowed(ctx, payload, user_sub):
+            await ws.send_json({"type": "error", "detail": "Session inaccessible."})
+            await ws.close(code=4403)
+            return
 
         if ctx.user_store is not None:
             asyncio.create_task(
                 ctx.user_store.record_prompt(
-                    user_sub if user_sub != "anonymous" else "anonymous",
+                    _prompt_user_id(ws_user),
                     payload.query,
                     source="ws_chat",
                     session_id=payload.session_id or "",
                 )
             )
 
-        state = _make_state(payload, user_sub)
+        state = _make_state(
+            payload, user_sub, await _attachment_chunks(ctx, payload, ws_user, settings)
+        )
 
         from backend.workflows.graph import stream_query
 
         async with traced_chat_run(
             payload.query,
-            user_id=payload.user_id or user_sub,
+            user_id=user_sub,
             session_id=payload.session_id,
             feature="chat-ws",
             settings=settings,
@@ -1278,12 +1533,6 @@ async def ws_chat(ws: WebSocket) -> None:
             metrics.chat_requests_total.inc()
 
             # Fast path for greetings/thanks/meta questions: one LLM call, no graph.
-            ws_user = TokenPayload(
-                sub=user_sub,
-                role=user_role,
-                exp=0,
-                user_id=user_sub if user_sub != "anonymous" else None,
-            )
             fast_response = await _direct_fast_path(
                 ctx,
                 state,

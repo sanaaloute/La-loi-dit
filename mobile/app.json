@@ -58,7 +58,8 @@
           }
         }
       ],
-      "expo-web-browser"
+      "expo-web-browser",
+      "expo-speech-recognition"
     ],
     "extra": {
       "apiUrl": "https://api-yawoto.neobytech.net",

@@ -14,6 +14,7 @@ import {
   Gavel,
   Landmark,
   Lightbulb,
+  PenTool,
   Play,
   Scale,
   Search,
@@ -59,9 +60,9 @@ const DOMAIN_CHIPS = [
 const QUICK_ACTIONS = [
   { href: "/recherche", label: "Rechercher une loi", icon: Scale, chip: "bg-accent-light text-accent" },
   { href: "/explorer", label: "Consulter le Journal officiel", icon: FileText, chip: "bg-emerald-500/10 text-emerald-600" },
-  { href: "/veille", label: "Suivre les nouvelles lois", icon: Bell, chip: "bg-violet-500/10 text-violet-600" },
+  { href: "/explorer", label: "Suivre les nouvelles lois", icon: Bell, chip: "bg-violet-500/10 text-violet-600" },
   { href: "/dossiers", label: "Mes documents", icon: FolderOpen, chip: "bg-amber-500/10 text-amber-600" },
-  { href: "/veille", label: "Tableau de bord de la veille", icon: BarChart3, chip: "bg-sky-500/10 text-sky-600" },
+  { href: "/redaction", label: "Rédaction juridique", icon: PenTool, chip: "bg-sky-500/10 text-sky-600" },
 ];
 
 const OFFICIAL_SOURCES = [
@@ -124,7 +125,7 @@ export default function HomePage() {
   }
 
   return (
-    <AppShell disclaimer="Yawoto peut faire des erreurs — vérifiez toujours le texte officiel publié au Journal officiel.">
+    <AppShell>
       <div className="mx-auto max-w-7xl">
         {/* Hero */}
         <section className="relative overflow-hidden rounded-3xl bg-sidebar px-6 py-10 text-paper sm:px-10 sm:py-12">
@@ -304,7 +305,7 @@ export default function HomePage() {
               </div>
               {latestEvent ? (
                 <Link
-                  href="/veille"
+                  href="/explorer"
                   className="mt-4 flex items-center gap-3 rounded-xl bg-gold-light p-3 text-gray-900 transition-colors hover:bg-gold-light/80"
                 >
                   <FileText className="h-5 w-5 shrink-0 text-gold" />

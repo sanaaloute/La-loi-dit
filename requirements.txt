@@ -54,6 +54,7 @@ langfuse==2.57.0
 # Ingestion
 pypdf==5.1.0  # still used by backend/tools/pdf_parser.py; loaders use PyMuPDF
 python-docx==1.1.2
+openpyxl==3.1.5  # Excel attachments -> markdown tables (backend/core/attachments.py)
 beautifulsoup4==4.12.3
 lxml==5.3.0
 Markdown==3.7

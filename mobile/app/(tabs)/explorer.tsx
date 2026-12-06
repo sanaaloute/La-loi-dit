@@ -1,11 +1,13 @@
-// Corpus browser ("Explorer"): three-level in-screen flow —
-//   1. document list grouped by corpus folder, with full-text search
-//   2. article index of one document
-//   3. full article reader
+// Sources browser: two-level in-screen flow —
+//   1. document list grouped by corpus folder, topped by a "recent
+//      publications" card (veille, last 3 months), with full-text search
+//   2. document reader: full text in reading order, with an article jump
+//      (chips + "Aller à l'article" input) when the document is structured
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  Linking,
   Pressable,
   SectionList,
   StyleSheet,
@@ -18,17 +20,20 @@ import { useFocusEffect } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   getArticle,
+  getSourceContent,
   listArticles,
+  listFreshnessEvents,
   listSources,
   searchEvidence,
-  type ArticleChunk,
   type ArticleIndexEntry,
   type ArticleLookupResponse,
   type EvidenceChunk,
+  type FreshnessEvent,
+  type SourceContent,
   type SourceListItem,
 } from "../../src/lib/api";
 import { useAuth } from "../../src/lib/auth";
-import { localLongDate } from "../../src/lib/format";
+import { localLongDate, relativeDate } from "../../src/lib/format";
 import { serifFont, type ThemeColors } from "../../src/theme";
 import { useTheme } from "../../src/theme-context";
 
@@ -49,13 +54,30 @@ function folderKey(folder: string): string {
   return FOLDER_LABELS[folder] ? folder : "autres";
 }
 
+/** Authorities whose publications are actual legal texts (mirrors web veille). */
+const LEGAL_AUTHORITIES = new Set([
+  "law",
+  "official_gazette",
+  "constitution",
+  "case_law",
+  "regulation",
+]);
+
+const VEILLE_WINDOW_MS = 90 * 24 * 3600 * 1000;
+const VEILLE_ROWS = 5;
+
+function isLegalTextEvent(ev: FreshnessEvent): boolean {
+  const authority = ev.metadata?.authority;
+  return typeof authority === "string" && LEGAL_AUTHORITIES.has(authority);
+}
+
 /**
  * The article lookup returns every chunk tagged with the article — the parent
  * (full text) AND its child excerpts (alinéas). Render only the "maximal"
  * chunks: a chunk whose content is contained in another returned chunk is a
  * child excerpt and would duplicate the parent's text (web app parity).
  */
-function maximalChunks(data: ArticleLookupResponse): ArticleChunk[] {
+function maximalChunks(data: ArticleLookupResponse) {
   const chunks = data.chunks;
   return chunks.filter(
     (c, i) =>
@@ -73,25 +95,30 @@ export default function ExplorerScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
-  // Level 1: documents + search.
+  // Level 1: documents + search + veille.
   const [sources, setSources] = useState<SourceListItem[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<EvidenceChunk[] | null>(null);
   const [searching, setSearching] = useState(false);
+  const [events, setEvents] = useState<FreshnessEvent[] | null>(null);
 
-  // Level 2: article index of the selected document.
+  // Level 2: document reader (full text + article index for jumping).
   const [doc, setDoc] = useState<SourceListItem | null>(null);
+  const [content, setContent] = useState<SourceContent | null>(null);
+  const [contentLoading, setContentLoading] = useState(false);
+  const [contentError, setContentError] = useState<string | null>(null);
   const [articles, setArticles] = useState<ArticleIndexEntry[] | null>(null);
-  const [articlesLoading, setArticlesLoading] = useState(false);
-  const [articlesError, setArticlesError] = useState<string | null>(null);
 
-  // Level 3: full article reader.
-  const [article, setArticle] = useState<ArticleLookupResponse | null>(null);
+  // Article view inside the reader (null = full text).
+  const [selectedArticle, setSelectedArticle] = useState<string | null>(null);
+  const [articleData, setArticleData] = useState<ArticleLookupResponse | null>(null);
   const [articleLoading, setArticleLoading] = useState(false);
   const [articleError, setArticleError] = useState<string | null>(null);
-  // Sequence guard: a slow response must never overwrite a newer article
+  const [jumpInput, setJumpInput] = useState("");
+  const [jumpError, setJumpError] = useState<string | null>(null);
+  // Sequence guard: a slow response must never overwrite a newer state
   // (or reopen the reader after the user went back).
   const articleRequestRef = useRef(0);
 
@@ -105,6 +132,9 @@ export default function ExplorerScreen() {
         setLoadError(err instanceof Error ? err.message : "Une erreur est survenue."),
       )
       .finally(() => setLoading(false));
+    listFreshnessEvents(100)
+      .then((rows) => setEvents(rows.filter(isLegalTextEvent)))
+      .catch(() => setEvents(null));
   }, [token]);
 
   useFocusEffect(
@@ -146,27 +176,25 @@ export default function ExplorerScreen() {
     }));
   }, [sources]);
 
-  function openDocument(item: SourceListItem) {
-    setDoc(item);
-    setArticles(null);
-    setArticlesError(null);
-    setArticlesLoading(true);
-    listArticles(item.document_id)
-      .then(setArticles)
-      .catch((err) =>
-        setArticlesError(err instanceof Error ? err.message : "Une erreur est survenue."),
-      )
-      .finally(() => setArticlesLoading(false));
-  }
+  const recentEvents = useMemo(() => {
+    const cutoff = Date.now() - VEILLE_WINDOW_MS;
+    return (events ?? [])
+      .filter((ev) => {
+        const t = Date.parse(ev.detected_at);
+        return !Number.isNaN(t) && t >= cutoff;
+      })
+      .slice(0, VEILLE_ROWS);
+  }, [events]);
 
-  function openArticle(documentId: string, articleNumber: string) {
+  function loadArticle(documentId: string, articleNumber: string) {
     const requestId = ++articleRequestRef.current;
-    setArticle(null);
+    setSelectedArticle(articleNumber);
+    setArticleData(null);
     setArticleError(null);
     setArticleLoading(true);
     getArticle(documentId, articleNumber)
       .then((res) => {
-        if (articleRequestRef.current === requestId) setArticle(res);
+        if (articleRequestRef.current === requestId) setArticleData(res);
       })
       .catch((err) => {
         if (articleRequestRef.current === requestId) {
@@ -178,83 +206,91 @@ export default function ExplorerScreen() {
       });
   }
 
-  function backFromArticle() {
+  function openDocument(item: SourceListItem, initialArticle?: string) {
+    setDoc(item);
+    setContent(null);
+    setContentError(null);
+    setContentLoading(true);
+    setArticles(null);
+    setSelectedArticle(null);
+    setArticleData(null);
+    setArticleError(null);
+    setJumpInput("");
+    setJumpError(null);
+    listArticles(item.document_id)
+      .then(setArticles)
+      .catch(() => setArticles([]));
+    getSourceContent(item.document_id)
+      .then(setContent)
+      .catch((err) =>
+        setContentError(err instanceof Error ? err.message : "Une erreur est survenue."),
+      )
+      .finally(() => setContentLoading(false));
+    if (initialArticle) loadArticle(item.document_id, initialArticle);
+  }
+
+  function jumpToArticle() {
+    const target = jumpInput.trim();
+    if (!target || !doc || !articles) return;
+    const entry = articles.find(
+      (a) => a.article.toLowerCase() === target.toLowerCase(),
+    );
+    if (!entry) {
+      setJumpError(`Article ${target} introuvable dans ce document.`);
+      return;
+    }
+    setJumpError(null);
+    setJumpInput("");
+    loadArticle(doc.document_id, entry.article);
+  }
+
+  function backFromDocument() {
     articleRequestRef.current += 1; // a late response must not reopen the reader
-    setArticle(null);
+    setDoc(null);
+    setContent(null);
+    setContentError(null);
+    setArticles(null);
+    setSelectedArticle(null);
+    setArticleData(null);
+    setArticleError(null);
+    setJumpError(null);
+  }
+
+  function backToFullText() {
+    articleRequestRef.current += 1;
+    setSelectedArticle(null);
+    setArticleData(null);
     setArticleError(null);
     setArticleLoading(false);
   }
 
-  function backFromDocument() {
-    setDoc(null);
-    setArticles(null);
-    setArticlesError(null);
+  function openSearchHit(item: EvidenceChunk) {
+    if (!item.document_id || !item.article) return;
+    const known = (sources ?? []).find((s) => s.document_id === item.document_id);
+    const target: SourceListItem =
+      known ?? {
+        document_id: item.document_id,
+        document_name: item.document_name,
+        version: 1,
+        chunk_count: 0,
+        folder: "",
+        status: "",
+        authority: typeof item.authority === "string" ? item.authority : "",
+        document_type: "",
+        law_number: "",
+        publication_date: item.publication_date ?? "",
+        legal_domains: [],
+      };
+    openDocument(target, item.article);
   }
 
   // -------------------------------------------------------------------------
-  // Level 3 — article reader
+  // Level 2 — document reader (full text, article jump)
   // -------------------------------------------------------------------------
-  if (doc || article || articleLoading || articleError) {
-    if (article || articleLoading || articleError) {
-      const readerChunks = article ? maximalChunks(article) : [];
-      return (
-        <SafeAreaView style={styles.safe} edges={["top"]}>
-          <View style={styles.header}>
-            <Pressable onPress={backFromArticle} style={styles.backButton} accessibilityLabel="Retour">
-              <Ionicons name="chevron-back" size={18} color={colors.accent} />
-              <Text style={styles.backText}>Retour</Text>
-            </Pressable>
-            <Text style={styles.headerTitle} numberOfLines={1}>
-              {article ? `Article ${article.article}` : "Article"}
-            </Text>
-          </View>
-          {articleLoading ? (
-            <View style={styles.centerFill}>
-              <ActivityIndicator color={colors.accent} />
-              <Text style={styles.mutedText}>Chargement de l'article…</Text>
-            </View>
-          ) : articleError ? (
-            <View style={styles.centerFill}>
-              <Ionicons name="alert-circle-outline" size={32} color={colors.faint} />
-              <Text style={styles.mutedText}>{articleError}</Text>
-            </View>
-          ) : article ? (
-            <FlatList
-              data={readerChunks}
-              keyExtractor={(c) => c.chunk_id}
-              contentContainerStyle={styles.readerList}
-              ListHeaderComponent={
-                <View style={styles.readerHeader}>
-                  <Text style={styles.readerDoc} numberOfLines={2}>
-                    {readerChunks[0]?.document_name ?? doc?.document_name ?? ""}
-                  </Text>
-                  {readerChunks.length > 1 && (
-                    <Text style={styles.readerMeta}>
-                      {readerChunks.length} extraits indexés pour cet article
-                    </Text>
-                  )}
-                </View>
-              }
-              renderItem={({ item }) => (
-                <View style={styles.chunkCard}>
-                  {item.section ? <Text style={styles.chunkSection}>{item.section}</Text> : null}
-                  <Text style={styles.chunkContent} selectable>
-                    {item.content}
-                  </Text>
-                  {item.page != null && (
-                    <Text style={styles.chunkPage}>Page {item.page}</Text>
-                  )}
-                </View>
-              )}
-            />
-          ) : null}
-        </SafeAreaView>
-      );
-    }
-
-    // -----------------------------------------------------------------------
-    // Level 2 — article index of one document
-    // -----------------------------------------------------------------------
+  if (doc) {
+    const blocks = content?.blocks ?? [];
+    const articleChunks = articleData ? maximalChunks(articleData) : [];
+    const hasArticles = (articles?.length ?? 0) > 0;
     return (
       <SafeAreaView style={styles.safe} edges={["top"]}>
         <View style={styles.header}>
@@ -263,52 +299,141 @@ export default function ExplorerScreen() {
             <Text style={styles.backText}>Retour</Text>
           </Pressable>
           <Text style={styles.headerTitle} numberOfLines={1}>
-            {doc?.document_name ?? "Document"}
+            {doc.document_name}
           </Text>
         </View>
-        {articlesLoading ? (
+
+        {hasArticles && (
+          <View style={styles.jumpSection}>
+            <View style={styles.jumpInputRow}>
+              <Ionicons name="locate-outline" size={15} color={colors.faint} />
+              <TextInput
+                value={jumpInput}
+                onChangeText={(text) => {
+                  setJumpInput(text);
+                  setJumpError(null);
+                }}
+                onSubmitEditing={jumpToArticle}
+                placeholder="Aller à l'article…"
+                placeholderTextColor={colors.faint}
+                autoCapitalize="none"
+                autoCorrect={false}
+                returnKeyType="go"
+                keyboardType="numbers-and-punctuation"
+                style={styles.jumpInput}
+              />
+              {jumpInput.length > 0 && (
+                <Pressable onPress={() => setJumpInput("")} accessibilityLabel="Effacer">
+                  <Ionicons name="close-circle" size={15} color={colors.faint} />
+                </Pressable>
+              )}
+            </View>
+            {jumpError ? <Text style={styles.jumpErrorText}>{jumpError}</Text> : null}
+            <FlatList
+              horizontal
+              data={articles ?? []}
+              keyExtractor={(a) => a.article}
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.chipRow}
+              renderItem={({ item }) => {
+                const active = selectedArticle === item.article;
+                return (
+                  <Pressable
+                    onPress={() => doc && loadArticle(doc.document_id, item.article)}
+                    style={[styles.articleChip, active && styles.articleChipActive]}
+                  >
+                    <Text style={[styles.articleChipText, active && styles.articleChipTextActive]}>
+                      {item.article}
+                    </Text>
+                  </Pressable>
+                );
+              }}
+            />
+          </View>
+        )}
+
+        {selectedArticle !== null ? (
+          // ---------------------------------------------------------------
+          // Article view: clean full text of one article.
+          // ---------------------------------------------------------------
+          articleLoading ? (
+            <View style={styles.centerFill}>
+              <ActivityIndicator color={colors.accent} />
+              <Text style={styles.mutedText}>Chargement de l'article…</Text>
+            </View>
+          ) : articleError ? (
+            <View style={styles.centerFill}>
+              <Ionicons name="alert-circle-outline" size={32} color={colors.faint} />
+              <Text style={styles.mutedText}>{articleError}</Text>
+              <Pressable onPress={backToFullText} style={styles.retryButton}>
+                <Text style={styles.retryText}>Revenir au texte intégral</Text>
+              </Pressable>
+            </View>
+          ) : articleData ? (
+            <FlatList
+              data={articleChunks}
+              keyExtractor={(c) => c.chunk_id}
+              contentContainerStyle={styles.readerList}
+              ListHeaderComponent={
+                <View style={styles.readerHeader}>
+                  <Text style={styles.readerArticleTitle}>Article {articleData.article}</Text>
+                  {articleChunks[0]?.section ? (
+                    <Text style={styles.readerSection}>{articleChunks[0].section}</Text>
+                  ) : null}
+                </View>
+              }
+              renderItem={({ item }) => (
+                <Text style={styles.blockText} selectable>
+                  {item.content}
+                </Text>
+              )}
+              ListFooterComponent={
+                <Pressable onPress={backToFullText} style={styles.fullTextLink}>
+                  <Ionicons name="document-text-outline" size={14} color={colors.accent} />
+                  <Text style={styles.fullTextLinkText}>Revenir au texte intégral</Text>
+                </Pressable>
+              }
+            />
+          ) : null
+        ) : contentLoading ? (
           <View style={styles.centerFill}>
             <ActivityIndicator color={colors.accent} />
-            <Text style={styles.mutedText}>Chargement des articles…</Text>
+            <Text style={styles.mutedText}>Chargement du texte…</Text>
           </View>
-        ) : articlesError ? (
+        ) : contentError ? (
           <View style={styles.centerFill}>
             <Ionicons name="alert-circle-outline" size={32} color={colors.faint} />
-            <Text style={styles.mutedText}>{articlesError}</Text>
+            <Text style={styles.mutedText}>{contentError}</Text>
+            <Pressable onPress={() => openDocument(doc)} style={styles.retryButton}>
+              <Text style={styles.retryText}>Réessayer</Text>
+            </Pressable>
           </View>
-        ) : !articles || articles.length === 0 ? (
+        ) : blocks.length === 0 ? (
           <View style={styles.centerFill}>
             <Ionicons name="document-outline" size={32} color={colors.faint} />
-            <Text style={styles.mutedText}>Aucun article indexé pour ce document.</Text>
+            <Text style={styles.mutedText}>Aucun texte disponible pour ce document.</Text>
           </View>
         ) : (
+          // ---------------------------------------------------------------
+          // Full-text view: blocks in reading order, page markers on change.
+          // ---------------------------------------------------------------
           <FlatList
-            data={articles}
-            keyExtractor={(a) => a.article}
-            contentContainerStyle={styles.list}
-            renderItem={({ item }) => (
-              <Pressable
-                onPress={() => doc && openArticle(doc.document_id, item.article)}
-                style={styles.articleRow}
-              >
-                <View style={styles.articleBadge}>
-                  <Text style={styles.articleBadgeText} numberOfLines={1}>
-                    {item.article}
+            data={blocks}
+            keyExtractor={(b, i) => `${b.page ?? "x"}-${i}`}
+            contentContainerStyle={styles.readerList}
+            renderItem={({ item, index }) => {
+              const prev = index > 0 ? blocks[index - 1] : null;
+              const showPage = item.page != null && item.page !== prev?.page;
+              return (
+                <View>
+                  {showPage && <Text style={styles.pageMarker}>Page {item.page}</Text>}
+                  <Text style={styles.blockText} selectable>
+                    {item.text}
                   </Text>
                 </View>
-                <View style={styles.articleTextBlock}>
-                  {item.section ? (
-                    <Text style={styles.articleSection} numberOfLines={1}>
-                      {item.section}
-                    </Text>
-                  ) : null}
-                  <Text style={styles.articlePreview} numberOfLines={2}>
-                    {item.preview}
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={14} color={colors.faint} />
-              </Pressable>
-            )}
+              );
+            }}
           />
         )}
       </SafeAreaView>
@@ -316,7 +441,7 @@ export default function ExplorerScreen() {
   }
 
   // ---------------------------------------------------------------------------
-  // Level 1 — document list + search
+  // Level 1 — document list + veille card + search
   // ---------------------------------------------------------------------------
   const searchActive = query.trim().length >= 2;
 
@@ -372,11 +497,7 @@ export default function ExplorerScreen() {
               const openable = Boolean(item.document_id && item.article);
               return (
                 <Pressable
-                  onPress={
-                    openable
-                      ? () => openArticle(item.document_id as string, item.article as string)
-                      : undefined
-                  }
+                  onPress={openable ? () => openSearchHit(item) : undefined}
                   style={styles.resultCard}
                 >
                   <View style={styles.resultHeader}>
@@ -427,30 +548,66 @@ export default function ExplorerScreen() {
           refreshing={loading}
           onRefresh={reload}
           keyboardShouldPersistTaps="handled"
+          ListHeaderComponent={
+            recentEvents.length > 0 ? (
+              <View style={styles.veilleCard}>
+                <View style={styles.veilleHeader}>
+                  <Ionicons name="notifications" size={15} color={colors.gold} />
+                  <Text style={styles.veilleTitle}>Nouveautés récentes</Text>
+                </View>
+                {recentEvents.map((ev, i) => (
+                  <Pressable
+                    key={`${ev.source_name}-${ev.detected_at}-${i}`}
+                    onPress={() => {
+                      if (ev.url) void Linking.openURL(ev.url).catch(() => {});
+                    }}
+                    style={styles.veilleRow}
+                  >
+                    <View style={styles.veilleTextBlock}>
+                      <Text style={styles.veilleSource} numberOfLines={1}>
+                        {ev.source_name}
+                      </Text>
+                      {ev.detail ? (
+                        <Text style={styles.veilleDetail} numberOfLines={2}>
+                          {ev.detail}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <Text style={styles.veilleDate}>{relativeDate(ev.detected_at)}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null
+          }
           renderSectionHeader={({ section }) => (
             <Text style={styles.sectionHeader}>{section.title}</Text>
           )}
-          renderItem={({ item }) => (
-            <Pressable onPress={() => openDocument(item)} style={styles.docRow}>
-              <View style={styles.docTextBlock}>
-                <Text style={styles.docTitle} numberOfLines={2}>
-                  {item.document_name}
-                </Text>
-                <Text style={styles.docMeta}>
-                  {item.chunk_count} passage{item.chunk_count > 1 ? "s" : ""}
-                  {item.publication_date ? ` — ${localLongDate(item.publication_date)}` : ""}
-                </Text>
-              </View>
-              {item.document_type ? (
-                <View style={styles.typeBadge}>
-                  <Text style={styles.typeBadgeText} numberOfLines={1}>
-                    {item.document_type}
+          renderItem={({ item }) => {
+            const meta = [
+              item.publication_date ? localLongDate(item.publication_date) : "",
+              item.law_number ? `n° ${item.law_number}` : "",
+            ]
+              .filter(Boolean)
+              .join(" — ");
+            return (
+              <Pressable onPress={() => openDocument(item)} style={styles.docRow}>
+                <View style={styles.docTextBlock}>
+                  <Text style={styles.docTitle} numberOfLines={2}>
+                    {item.document_name}
                   </Text>
+                  {meta.length > 0 && <Text style={styles.docMeta}>{meta}</Text>}
                 </View>
-              ) : null}
-              <Ionicons name="chevron-forward" size={14} color={colors.faint} />
-            </Pressable>
-          )}
+                {item.document_type ? (
+                  <View style={styles.typeBadge}>
+                    <Text style={styles.typeBadgeText} numberOfLines={1}>
+                      {item.document_type}
+                    </Text>
+                  </View>
+                ) : null}
+                <Ionicons name="chevron-forward" size={14} color={colors.faint} />
+              </Pressable>
+            );
+          }}
         />
       )}
     </SafeAreaView>
@@ -469,7 +626,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     borderBottomColor: colors.border,
     backgroundColor: colors.surfaceElevated,
   },
-  headerTitle: { flex: 1, fontSize: 17, fontWeight: "700", color: colors.ink },
+  headerTitle: { flex: 1, fontSize: 15, fontWeight: "700", color: colors.ink },
   headerBrandTitle: { fontFamily: serifFont, fontSize: 20, fontWeight: "700", color: colors.ink },
   backButton: {
     flexDirection: "row",
@@ -514,6 +671,29 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     marginTop: 10,
     marginBottom: 2,
   },
+  veilleCard: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceElevated,
+    padding: 12,
+    marginBottom: 8,
+    gap: 8,
+  },
+  veilleHeader: { flexDirection: "row", alignItems: "center", gap: 6 },
+  veilleTitle: { fontFamily: serifFont, fontSize: 15, fontWeight: "700", color: colors.ink },
+  veilleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    paddingTop: 8,
+  },
+  veilleTextBlock: { flex: 1, gap: 2 },
+  veilleSource: { fontSize: 13, fontWeight: "600", color: colors.ink },
+  veilleDetail: { fontSize: 12, lineHeight: 16, color: colors.muted },
+  veilleDate: { fontSize: 11, color: colors.faint },
   docRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -558,44 +738,62 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   resultArticleText: { fontSize: 10, fontWeight: "600", color: colors.accent },
   resultContent: { fontSize: 13, lineHeight: 19, color: colors.inkSoft },
-  articleRow: {
+  jumpSection: {
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    backgroundColor: colors.surfaceElevated,
+    paddingBottom: 8,
+  },
+  jumpInputRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 8,
+    marginHorizontal: 12,
+    marginTop: 8,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 12,
-    backgroundColor: colors.surfaceElevated,
+    borderRadius: 10,
+    backgroundColor: colors.surface,
     paddingHorizontal: 12,
-    paddingVertical: 12,
+    paddingVertical: 7,
   },
-  articleBadge: {
-    minWidth: 44,
-    alignItems: "center",
+  jumpInput: { flex: 1, fontSize: 13, color: colors.ink, padding: 0 },
+  jumpErrorText: { fontSize: 11, color: colors.danger, marginHorizontal: 14, marginTop: 4 },
+  chipRow: { paddingHorizontal: 12, paddingTop: 8, gap: 6 },
+  articleChip: {
     borderWidth: 1,
-    borderColor: colors.accent,
-    backgroundColor: colors.accentLight,
-    borderRadius: 8,
-    paddingHorizontal: 8,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    borderRadius: 999,
+    paddingHorizontal: 10,
     paddingVertical: 4,
   },
-  articleBadgeText: { fontSize: 12, fontWeight: "600", color: colors.accent },
-  articleTextBlock: { flex: 1 },
-  articleSection: { fontSize: 11, fontWeight: "500", color: colors.muted },
-  articlePreview: { fontSize: 12, lineHeight: 17, color: colors.inkSoft, marginTop: 2 },
-  readerList: { padding: 16, gap: 10, paddingBottom: 32 },
-  readerHeader: { gap: 4, marginBottom: 4 },
-  readerDoc: { fontSize: 15, fontWeight: "600", color: colors.ink },
-  readerMeta: { fontSize: 11, color: colors.muted },
-  chunkCard: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
-    backgroundColor: colors.surfaceElevated,
-    padding: 14,
-    gap: 6,
+  articleChipActive: { borderColor: colors.accent, backgroundColor: colors.accentLight },
+  articleChipText: { fontSize: 11, fontWeight: "500", color: colors.inkSoft },
+  articleChipTextActive: { color: colors.accent },
+  readerList: { padding: 16, gap: 12, paddingBottom: 32 },
+  readerHeader: { gap: 4, marginBottom: 2 },
+  readerArticleTitle: { fontFamily: serifFont, fontSize: 20, fontWeight: "700", color: colors.ink },
+  readerSection: { fontSize: 12, fontWeight: "600", color: colors.accent },
+  blockText: { fontSize: 14, lineHeight: 22, color: colors.ink },
+  pageMarker: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: colors.faint,
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+    marginTop: 4,
   },
-  chunkSection: { fontSize: 12, fontWeight: "600", color: colors.accent },
-  chunkContent: { fontSize: 14, lineHeight: 21, color: colors.ink },
-  chunkPage: { fontSize: 11, color: colors.faint },
+  fullTextLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    borderRadius: 10,
+    paddingVertical: 10,
+    marginTop: 8,
+  },
+  fullTextLinkText: { fontSize: 13, fontWeight: "500", color: colors.accent },
 });

@@ -1,18 +1,16 @@
-"""Configured role-model descriptors and shared daily usage budgets.
+"""Configured role-model descriptors and shared daily usage budget.
 
 Users cannot select models or replace this catalog at runtime. The exposed
 provider/models reflect ``settings.llm_provider`` and the per-role models from
 ``core.llm.role_model_configs`` (Afrikia constants in development, OpenRouter
 ids in production). Legacy tier names remain only for old tokens and database
-rows; daily quotas and anti-abuse rate limits continue to apply to every
-account.
+rows; quotas derive exclusively from the subscription tier.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-import time
 from typing import Any, Optional
 
 from pydantic import BaseModel
@@ -71,11 +69,12 @@ _SHARED_CONFIG: dict[str, Any] = {
 # Per-tier budgets. ``monthly_credits`` is the AI-credit allotment for one
 # 30-day cycle (1 credit = $0.01 of model list-price cost, see core.pricing);
 # allotments are sized for a ≥30% margin on the subscription price. The daily
-# token ceiling stays a shared anti-abuse backstop — credits are the real cap.
+# token ceiling is a shared anti-abuse backstop only — credits are the real cap
+# and there is deliberately no daily request-count limit.
 _TIER_BUDGETS: dict[str, dict[str, int]] = {
-    "gratuit": {"daily_token_budget": 5_000_000, "daily_request_budget": 30, "monthly_credits": 60},
-    "pro": {"daily_token_budget": 5_000_000, "daily_request_budget": 200, "monthly_credits": 500},
-    "cabinet": {"daily_token_budget": 5_000_000, "daily_request_budget": 1000, "monthly_credits": 1500},
+    "gratuit": {"daily_token_budget": 5_000_000, "monthly_credits": 60},
+    "pro": {"daily_token_budget": 5_000_000, "monthly_credits": 500},
+    "cabinet": {"daily_token_budget": 5_000_000, "monthly_credits": 1500},
 }
 _RATE_LIMITS: dict[str, dict[str, int]] = {
     "gratuit": {"rate_limit_per_minute": 120, "rate_limit_per_second": 3},
@@ -95,7 +94,6 @@ TIER_CATALOG: dict[str, dict[str, Any]] = {
         "models": cfg["models"],
         "features": cfg["features"],
         "daily_token_budget": cfg["daily_token_budget"],
-        "daily_request_budget": cfg["daily_request_budget"],
         "monthly_credits": cfg["monthly_credits"],
         "rate_limit_per_minute": _DEV_RATE_LIMIT_PER_MINUTE,
         "rate_limit_per_second": _DEV_RATE_LIMIT_PER_SECOND,
@@ -133,107 +131,23 @@ def _catalog(settings: Optional[Settings] = None) -> dict[str, dict[str, Any]]:
             value = override.get(field)
             if isinstance(value, int) and value > 0:
                 catalog[tier][field] = value
-        for field in ("daily_token_budget", "daily_request_budget", "monthly_credits"):
+        for field in ("daily_token_budget", "monthly_credits"):
             value = override.get(field)
             if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
                 catalog[tier][field] = value
     return catalog
 
 
-# ---------------------------------------------------------------------------
-# Admin-adjustable global daily budget
-# ---------------------------------------------------------------------------
-
-BUDGET_FIELDS = ("daily_token_budget", "daily_request_budget")
-
-#: app_settings key for one flat JSON object shared by every account. This is
-#: deliberately separate from the legacy per-tier ``tier_budgets`` key.
-DAILY_BUDGETS_SETTING_KEY = "daily_budgets"
-
-# Module-level cache so hot paths (check_budget, /usage/me) never hit the DB
-# on every call. Multi-worker deployments re-read it after a short TTL.
-_budget_overrides: dict[str, int] = {}
-_budget_overrides_loaded_at = 0.0  # monotonic timestamp; 0 = never loaded
-BUDGET_OVERRIDES_TTL_SECONDS = 30.0
-
-
-def parse_budget_overrides(raw: Optional[str]) -> dict[str, int]:
-    """Validate the flat stored budget JSON; ``{}`` on anything unusable."""
-    if not raw:
-        return {}
-    try:
-        parsed = json.loads(raw)
-    except ValueError:
-        logger.warning("invalid daily budget override JSON; ignoring")
-        return {}
-    if not isinstance(parsed, dict):
-        return {}
-    return {
-        field: int(value)
-        for field, value in parsed.items()
-        if field in BUDGET_FIELDS
-        and isinstance(value, int)
-        and not isinstance(value, bool)
-        and value >= 0
-    }
-
-
-def set_budget_overrides(overrides: Optional[dict[str, int]]) -> None:
-    """Replace the global budget-override cache and reset its TTL clock."""
-    global _budget_overrides, _budget_overrides_loaded_at
-    _budget_overrides = dict(overrides or {})
-    _budget_overrides_loaded_at = time.monotonic()
-
-
-def budget_overrides_stale() -> bool:
-    """True once the cache is older than the TTL (sync, hot-path cheap)."""
-    return time.monotonic() - _budget_overrides_loaded_at >= BUDGET_OVERRIDES_TTL_SECONDS
-
-
-async def refresh_budget_overrides(user_store: Any) -> None:
-    """Re-read the global budget when the TTL expires; never raises."""
-    global _budget_overrides_loaded_at
-    if user_store is None or not budget_overrides_stale():
-        return
-    try:
-        raw = await user_store.get_setting(DAILY_BUDGETS_SETTING_KEY)
-        set_budget_overrides(parse_budget_overrides(raw))
-    except Exception:
-        logger.warning("daily budget override reload failed; keeping cached values", exc_info=True)
-        _budget_overrides_loaded_at = time.monotonic()
-
-
-def get_budget_overrides() -> dict[str, int]:
-    """The currently active global overrides (copy)."""
-    return dict(_budget_overrides)
-
-
-def default_daily_budgets(*, settings: Optional[Settings] = None) -> dict[str, int]:
-    """Shared daily budgets before the admin override."""
-    catalog = _catalog(settings)
-    cfg = catalog.get(DEFAULT_TIER, {})
-    return {field: int(cfg.get(field, 0) or 0) for field in BUDGET_FIELDS}
-
-
-def effective_daily_budgets(*, settings: Optional[Settings] = None) -> dict[str, int]:
-    """Shared daily budgets as actually enforced (defaults + override)."""
-    cfg = get_tier(None, settings=settings)
-    return {field: int(cfg.get(field, 0) or 0) for field in BUDGET_FIELDS}
-
-
 def get_tier(tier: Optional[str], *, settings: Optional[Settings] = None) -> dict[str, Any]:
     """Return the tier's entitlements: features, models, budgets and credits.
 
-    Budgets (daily requests, monthly AI credits) and anti-abuse rate limits
-    vary by tier; unknown tiers fall back to ``gratuit``. Admin daily-budget
-    overrides still apply on top.
+    Budgets (daily token backstop, monthly AI credits) and anti-abuse rate
+    limits derive exclusively from the subscription tier; unknown tiers fall
+    back to ``gratuit``.
     """
     catalog = _catalog(settings)
     key = tier if tier in TIER_ORDER else DEFAULT_TIER
-    cfg = dict(catalog.get(key) or catalog.get(DEFAULT_TIER, {}))
-    if _budget_overrides:
-        cfg = {**cfg, **_budget_overrides}
-    return cfg
+    return dict(catalog.get(key) or catalog.get(DEFAULT_TIER, {}))
 
 
 def allowed_models(tier: Optional[str], *, settings: Optional[Settings] = None) -> list[ModelEntry]:

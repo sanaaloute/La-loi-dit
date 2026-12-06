@@ -22,6 +22,14 @@ PERIOD_DAYS = 30
 #: XOF price per period by tier.
 PRICE_XOF: dict[str, int] = {"gratuit": 0, "pro": 5000, "cabinet": 15000}
 
+#: Tiers allowed to use chat attachments (documents, images, audio uploads).
+ATTACHMENT_TIERS: tuple[str, ...] = ("pro", "cabinet")
+
+
+def attachments_allowed(tier: str) -> bool:
+    """True when the subscription tier may upload chat attachments."""
+    return (tier or "").strip().lower() in ATTACHMENT_TIERS
+
 _COMMERCIAL: dict[str, dict[str, Any]] = {
     "gratuit": {
         "label": "Gratuit",
@@ -52,7 +60,7 @@ _COMMERCIAL: dict[str, dict[str, Any]] = {
         "purchasable": True,
         "highlight": False,
         "perks": [
-            "Modèle de synthèse premium (Claude)",
+            "Volume maximal de crédits IA (1 500 / mois)",
             "Rédaction d'actes et de contrats",
             "Analyse complète de dossiers",
             "Export Word, PDF et Markdown",
@@ -77,7 +85,6 @@ def get_plan(tier: str, *, settings: Optional[Settings] = None) -> dict[str, Any
         "purchasable": commercial["purchasable"],
         "highlight": commercial["highlight"],
         "monthly_credits": entitlements.get("monthly_credits", 0),
-        "daily_request_budget": entitlements.get("daily_request_budget", 0),
         "perks": list(commercial["perks"]),
     }
 

@@ -1,13 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Cpu, FileText, Gauge, LayoutDashboard, Search, ShieldCheck, Users } from "lucide-react";
+import { Cpu, FileText, LayoutDashboard, Search, ShieldCheck, Users } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import DocumentsTab from "@/components/admin/DocumentsTab";
 import OverviewTab from "@/components/admin/OverviewTab";
 import PromptsTab from "@/components/admin/PromptsTab";
 import ProvidersTab from "@/components/admin/ProvidersTab";
-import QuotasTab from "@/components/admin/QuotasTab";
 import UsersTab from "@/components/admin/UsersTab";
 import ErrorCard from "@/components/ui/ErrorCard";
 import GatePanel from "@/components/ui/GatePanel";
@@ -16,14 +15,13 @@ import LoadingState from "@/components/ui/LoadingState";
 import { useAuthToken } from "@/lib/useAuth";
 import { me, type UserProfile } from "@/lib/api";
 
-type TabId = "apercu" | "documents" | "recherches" | "utilisateurs" | "quotas" | "fournisseurs";
+type TabId = "apercu" | "documents" | "recherches" | "utilisateurs" | "fournisseurs";
 
 const TABS: { id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: "apercu", label: "Aperçu", icon: LayoutDashboard },
   { id: "documents", label: "Documents", icon: FileText },
   { id: "recherches", label: "Recherches", icon: Search },
   { id: "utilisateurs", label: "Utilisateurs", icon: Users },
-  { id: "quotas", label: "Quotas", icon: Gauge },
   { id: "fournisseurs", label: "Fournisseurs", icon: Cpu },
 ];
 
@@ -57,7 +55,7 @@ export default function AdminPage() {
   const isAdmin = profile?.role === "admin";
 
   return (
-    <AppShell disclaimer="Administration — les actions effectuées ici (ingestion, suppression, rôles) sont immédiates.">
+    <AppShell>
       {!token ? (
         <GatePanel body="Connectez-vous depuis l'icône de compte en haut à droite pour accéder au tableau de bord d'administration." />
       ) : error ? (
@@ -85,7 +83,7 @@ export default function AdminPage() {
               Administration
             </h1>
             <p className="mt-1 text-sm text-gray-500">
-              Corpus, utilisateurs, quotas et fournisseurs de modèles.
+              Corpus, utilisateurs et fournisseurs de modèles.
             </p>
           </header>
 
@@ -115,7 +113,6 @@ export default function AdminPage() {
           {tab === "documents" && <DocumentsTab />}
           {tab === "recherches" && <PromptsTab />}
           {tab === "utilisateurs" && <UsersTab />}
-          {tab === "quotas" && <QuotasTab />}
           {tab === "fournisseurs" && <ProvidersTab />}
         </div>
       )}

@@ -271,12 +271,6 @@ export default function TarifsScreen() {
                       {formatPrice(plan.monthly_credits)} crédits IA / 30 jours
                     </Text>
                   </View>
-                  <View style={styles.planQuota}>
-                    <Ionicons name="chatbubble-ellipses-outline" size={13} color={colors.accent} />
-                    <Text style={styles.planQuotaText}>
-                      {formatPrice(plan.daily_request_budget)} requêtes / jour
-                    </Text>
-                  </View>
                   <View style={styles.perkList}>
                     {plan.perks.map((perk) => (
                       <View key={perk} style={styles.perkRow}>

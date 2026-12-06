@@ -311,11 +311,20 @@ async def issue_token(payload: TokenRequest, request: Request) -> TokenResponse:
 
     DB users authenticate by email or phone first; the env-var dev store
     (legacy usernames) is the fallback, keeping the admin/admin123 dev flow
-    alive.
+    alive. Repeated failures lock the identifier (see security.login_guard);
+    the lock response is a generic 429 that reveals nothing about the
+    account.
     """
     from backend.api.deps import get_ctx
+    from backend.core.exceptions import RateLimitError
+    from backend.security import login_guard
 
-    settings = get_ctx(request).settings
+    ctx = get_ctx(request)
+    settings = ctx.settings
+    cache = getattr(ctx, "cache", None)
+    identifier = payload.username.lower().strip()
+    if await login_guard.is_locked(identifier, cache):
+        raise RateLimitError("too many attempts; try again later")
 
     user_store = _db_user_store(request)
     if user_store is not None:
@@ -324,6 +333,7 @@ async def issue_token(payload: TokenRequest, request: Request) -> TokenResponse:
         except Exception:
             record = None
         if record is not None:
+            await login_guard.clear_failures(identifier, cache)
             return await _token_response(
                 record.id, record.email or record.phone, record.role, settings, request,
                 user_id=record.id, tier=record.tier,
@@ -331,8 +341,10 @@ async def issue_token(payload: TokenRequest, request: Request) -> TokenResponse:
 
     record = _user_store(request).get(payload.username)
     if record is None or not verify_password(payload.password, record["password_hash"]):
+        await login_guard.record_failure(identifier, cache, settings)
         raise AuthenticationError("invalid credentials")
 
+    await login_guard.clear_failures(identifier, cache)
     return await _token_response(
         payload.username,
         payload.username,
@@ -402,9 +414,26 @@ async def refresh_token(
                 cache,
                 device_id=device_id,
             )
+        # Rotate the refresh token on every use: storing the new jti replaces
+        # the old one, so replaying a stolen refresh token fails verification
+        # (the legacy sliding-session flow below already rotates).
+        rotated_jti = generate_jti()
+        rotated_refresh = create_refresh_token(
+            session_user,
+            refresh_payload.role,
+            settings,
+            jti=rotated_jti,
+            user_id=refresh_payload.user_id,
+            tier=refresh_payload.tier,
+            device_id=device_id,
+        )
+        rotated_expires_at = int(time.time()) + settings.jwt_refresh_expire_days * 24 * 3600
+        await store_refresh_token(
+            session_user, rotated_jti, device_id, rotated_expires_at, cache
+        )
         return TokenResponse(
             access_token=access_token,
-            refresh_token=payload.refresh_token,
+            refresh_token=rotated_refresh,
             expires_in=settings.jwt_expire_minutes * 60,
             role=refresh_payload.role,
         )
@@ -623,8 +652,13 @@ async def update_profile(payload: ProfileUpdate, request: Request) -> MeResponse
 
 @router.post("/me/password", status_code=204)
 async def change_password(payload: PasswordChange, request: Request) -> Response:
-    """Change the caller's password after confirming the current one."""
-    from backend.api.deps import require_user
+    """Change the caller's password after confirming the current one.
+
+    Every existing session and refresh token is revoked afterwards (same as
+    the reset flow): a session stolen before the change must not survive it.
+    The caller's devices have to log in again with the new password.
+    """
+    from backend.api.deps import get_ctx, require_user
 
     user: TokenPayload = await require_user(request)
     if not user.user_id:
@@ -638,13 +672,47 @@ async def change_password(payload: PasswordChange, request: Request) -> Response
     await _check_current_password(user_store, record, payload.current_password)
     if not await user_store.set_password(record.id, payload.new_password):
         raise HTTPException(status_code=500, detail="password change failed")
+    ctx = get_ctx(request)
+    await revoke_all_sessions(record.id, getattr(ctx, "cache", None))
     return Response(status_code=204)
+
+
+def _sanitize_avatar(data: bytes, ext: str) -> bytes:
+    """Decode and re-encode an avatar image; raises ValueError when invalid.
+
+    Guarantees the stored file is a real, single-frame image in the declared
+    format — magic bytes alone don't prove decodability, and re-encoding
+    strips anything an attacker appended after the image data.
+    """
+    import io as _io
+
+    from PIL import Image
+
+    fmt = {".jpg": "JPEG", ".png": "PNG", ".webp": "WEBP"}[ext]
+    try:
+        with Image.open(_io.BytesIO(data)) as image:
+            image.verify()  # raises on truncated/corrupt data
+        with Image.open(_io.BytesIO(data)) as image:  # verify() invalidates
+            if fmt == "JPEG" and image.mode not in ("RGB", "L"):
+                image = image.convert("RGB")
+            out = _io.BytesIO()
+            image.save(out, format=fmt)
+            return out.getvalue()
+    except Exception as exc:
+        raise ValueError("image undecodable") from exc
 
 
 @router.post("/me/avatar")
 async def upload_avatar(request: Request, file: UploadFile) -> dict[str, str]:
     """Store the caller's profile photo (jpeg/png/webp, ≤ 10 MB)."""
     from backend.api.deps import get_ctx, require_user
+    from backend.core.upload_security import (
+        UploadRejectedError,
+        UploadScannerUnavailableError,
+        UploadTooLargeError,
+        read_capped,
+        validate_upload,
+    )
 
     user: TokenPayload = await require_user(request)
     if not user.user_id:
@@ -657,12 +725,28 @@ async def upload_avatar(request: Request, file: UploadFile) -> dict[str, str]:
         ext = AVATAR_EXTENSIONS.get(Path(file.filename or "").suffix.lower())
     if ext is None:
         raise HTTPException(status_code=400, detail="Format d'image non pris en charge (jpeg, png, webp).")
-    data = await file.read()
-    if len(data) > AVATAR_MAX_BYTES:
-        raise HTTPException(status_code=413, detail="La photo dépasse la taille maximale autorisée (10 Mo).")
+    try:
+        data = await read_capped(file, AVATAR_MAX_BYTES)
+    except UploadTooLargeError as exc:
+        raise HTTPException(
+            status_code=413,
+            detail="La photo dépasse la taille maximale autorisée (10 Mo).",
+        ) from exc
     if not data:
         raise HTTPException(status_code=400, detail="Le fichier est vide.")
     settings = get_ctx(request).settings
+    try:
+        await validate_upload(data, ext, settings)
+    except UploadRejectedError as exc:
+        raise HTTPException(status_code=415, detail=str(exc)) from exc
+    except UploadScannerUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    try:
+        data = _sanitize_avatar(data, ext)
+    except ValueError:
+        raise HTTPException(
+            status_code=400, detail="L'image n'a pas pu être lue (fichier corrompu ?)."
+        ) from None
     avatar_dir = _avatar_dir(settings)
     avatar_dir.mkdir(parents=True, exist_ok=True)
     # One file per user: drop any previous extension before writing.

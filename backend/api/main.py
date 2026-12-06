@@ -44,16 +44,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.ctx = ctx
     app.state.graph = build_graph(ctx)
 
-    # Load the persisted global daily-budget override into the catalog cache.
-    if ctx.user_store is not None:
-        try:
-            from backend.core import catalog
-
-            raw = await ctx.user_store.get_setting(catalog.DAILY_BUDGETS_SETTING_KEY)
-            catalog.set_budget_overrides(catalog.parse_budget_overrides(raw))
-        except Exception:
-            logger.warning("could not load daily budget override", exc_info=True)
-
     from backend.api.routers.auth import build_user_store
 
     app.state.user_store = build_user_store(ctx.settings)
@@ -66,8 +56,28 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 "production boot: no admin account configured. Set LEGAL_AI_DEV_USERS="
                 "'admin:STRONG_PASSWORD:admin' to bootstrap the single admin account."
             )
+        # Hard fail, not a warning: with the public default secret anyone can
+        # forge an admin JWT — booting anyway would be a silent critical vuln.
         if ctx.settings.secret_key in ("", "change-me-in-production"):
-            logger.warning("production boot: LEGAL_AI_SECRET_KEY is using the default value")
+            raise RuntimeError(
+                "LEGAL_AI_SECRET_KEY is unset or the public default; refusing "
+                "to boot in production. Generate one with: openssl rand -hex 32"
+            )
+        insecure = [
+            o.strip()
+            for o in ctx.settings.cors_origins.split(",")
+            if o.strip() and ("localhost" in o or "127.0.0.1" in o)
+        ]
+        if insecure:
+            logger.warning(
+                "production boot: CORS origins include loopback addresses: %s", insecure
+            )
+        if ctx.settings.rate_limit_per_minute >= 10_000:
+            logger.warning(
+                "production boot: rate_limit_per_minute=%d is the permissive dev "
+                "default; set LEGAL_AI_RATE_LIMIT_PER_MINUTE for the deployment",
+                ctx.settings.rate_limit_per_minute,
+            )
     app.state.langfuse = None
     try:
         from backend.observability.langfuse_client import get_langfuse
@@ -190,12 +200,23 @@ async def _auto_ingest_on_startup(app: FastAPI, settings: Any) -> None:
             logger.exception("startup ingestion failed")
 
 
-def _error_handler(status_code: int):
+def _error_handler(status_code: int, *, expose: bool = True):
     async def handler(request: Request, exc: Exception) -> JSONResponse:
+        import uuid as _uuid
+
         from backend.observability import metrics
 
         metrics.errors_total.labels(kind=type(exc).__name__).inc()
-        return JSONResponse({"detail": str(exc)}, status_code=status_code)
+        if expose:
+            return JSONResponse({"detail": str(exc)}, status_code=status_code)
+        # 500s: the client gets a correlation id, the details stay in the
+        # logs — exception strings can carry paths, SQL and provider internals.
+        error_id = _uuid.uuid4().hex[:12]
+        logger.error("internal error %s: %s", error_id, exc, exc_info=True)
+        return JSONResponse(
+            {"detail": f"Erreur interne du serveur (réf. {error_id})"},
+            status_code=status_code,
+        )
 
     return handler
 
@@ -227,7 +248,11 @@ def create_app() -> FastAPI:
     # --- middleware (outermost added last) ---
     from fastapi.middleware.cors import CORSMiddleware
 
-    from backend.api.middleware import AuditLogMiddleware, RateLimitMiddleware
+    from backend.api.middleware import (
+        AuditLogMiddleware,
+        RateLimitMiddleware,
+        SecurityHeadersMiddleware,
+    )
 
     # CORS: lets the browser call the API directly (NEXT_PUBLIC_API_URL), which
     # is REQUIRED for real-time SSE — the Next.js /backend-api rewrite proxy
@@ -241,6 +266,8 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(RateLimitMiddleware)
     app.add_middleware(AuditLogMiddleware)
+    # Outermost: even 429/401 short-circuit responses get the headers.
+    app.add_middleware(SecurityHeadersMiddleware)
 
     # --- exception handlers: domain errors -> HTTP codes ---
     app.add_exception_handler(AuthenticationError, _error_handler(401))
@@ -249,7 +276,7 @@ def create_app() -> FastAPI:
     app.add_exception_handler(QuotaExceededError, _error_handler(429))
     app.add_exception_handler(RateLimitError, _error_handler(429))
     app.add_exception_handler(GuardrailViolation, _error_handler(400))
-    app.add_exception_handler(LegalAIError, _error_handler(500))
+    app.add_exception_handler(LegalAIError, _error_handler(500, expose=False))
 
     # --- root probes ---
     @app.get("/health")
@@ -304,8 +331,24 @@ def create_app() -> FastAPI:
         return JSONResponse({"status": status, "checks": checks}, status_code=code)
 
     @app.get("/metrics", response_class=PlainTextResponse)
-    async def prometheus_metrics() -> PlainTextResponse:
-        """Prometheus scrape endpoint (text exposition format)."""
+    async def prometheus_metrics(request: Request) -> PlainTextResponse:
+        """Prometheus scrape endpoint (text exposition format).
+
+        Internal metrics are not public: with ``metrics_token`` set the
+        caller must present it as a Bearer token; without one the endpoint
+        answers 404 in production (open in development). 404 — not 401 — so
+        probes learn nothing about the endpoint's existence.
+        """
+        import secrets as _secrets
+
+        token = settings.metrics_token
+        if token:
+            header = request.headers.get("authorization", "")
+            scheme, _, presented = header.partition(" ")
+            if scheme.lower() != "bearer" or not _secrets.compare_digest(presented, token):
+                return PlainTextResponse("not found", status_code=404)
+        elif settings.is_production:
+            return PlainTextResponse("not found", status_code=404)
         try:
             from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
         except ImportError:

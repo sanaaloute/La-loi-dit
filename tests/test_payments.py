@@ -26,6 +26,8 @@ def _base_env(tmp_path, monkeypatch):
     monkeypatch.setenv("LEGAL_AI_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("LEGAL_AI_SECRET_KEY", "test-secret-key-for-jwt-signing")
     monkeypatch.setenv("LEGAL_AI_DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path}/pay.db")
+    # Repeated register/login cycles must not trip the credential rate bucket.
+    monkeypatch.setenv("LEGAL_AI_AUTH_RATE_LIMIT_PER_MINUTE", "100000")
 
 
 @pytest.fixture
@@ -47,6 +49,11 @@ def client(tmp_path, monkeypatch):
 def client_unconfigured(tmp_path, monkeypatch):
     """Same app without merchant credentials (checkout disabled)."""
     _base_env(tmp_path, monkeypatch)
+    # Blank overrides win over any credentials present in a local .env file.
+    monkeypatch.setenv("LEGAL_AI_YENGAPAY_API_KEY", "")
+    monkeypatch.setenv("LEGAL_AI_YENGAPAY_GROUP_ID", "")
+    monkeypatch.setenv("LEGAL_AI_YENGAPAY_PROJECT_ID", "")
+    monkeypatch.setenv("LEGAL_AI_YENGAPAY_WEBHOOK_SECRET", "")
     get_settings.cache_clear()
     app = create_app()
     with TestClient(app) as c:
@@ -71,7 +78,7 @@ def mock_provider(monkeypatch):
     monkeypatch.setattr(YengapayClient, "get_payment_intent", fake_get)
 
 
-def _register(client: TestClient, email: str = "jean@example.bf", password: str = "secret1") -> dict:
+def _register(client: TestClient, email: str = "jean@example.bf", password: str = "secret1234") -> dict:
     res = client.post(
         "/api/v1/auth/register",
         json={"email": email, "password": password, "name": "Jean"},
@@ -118,7 +125,8 @@ def test_plans_public_catalog(client):
     assert plans["gratuit"]["monthly_credits"] == 60
     assert plans["pro"]["monthly_credits"] == 500
     assert plans["cabinet"]["monthly_credits"] == 1500
-    assert plans["cabinet"]["daily_request_budget"] == 1000
+    # No daily request-count limit: credits are the only usage cap.
+    assert all("daily_request_budget" not in p for p in data["plans"])
 
 
 def test_plans_report_disabled_without_credentials(client_unconfigured):

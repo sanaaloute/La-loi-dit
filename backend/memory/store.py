@@ -77,8 +77,12 @@ class MemoryStore:
         self._db_attempted = False
         self._last_attempt = 0.0
         self._init_lock = asyncio.Lock()
-        # In-memory fallback / mirror (also the last-resort store).
+        # In-memory fallback / mirror (also the last-resort store). The
+        # session->owner map lets mirror reads enforce ownership: the mirror
+        # is keyed by session id only, so without it a foreign session id
+        # would read another user's turns on any DB-empty fallback.
         self._mem_messages: dict[str, list[ChatMessage]] = {}
+        self._mem_session_users: dict[str, str] = {}
         self._mem_memories: dict[str, list[MemoryRecord]] = {}
         self._mem_prefs: dict[str, dict[str, Any]] = {}
         # Observability: hot-cache vs memory hits, plus DB failure count.
@@ -244,6 +248,7 @@ class MemoryStore:
         mirror = self._mem_messages.setdefault(session_id, [])
         if messages and mirror[-len(messages) :] != messages:
             mirror.extend(messages)
+        self._mem_session_users.setdefault(session_id, user_id)
         try:
             return await asyncio.wait_for(
                 self._append_turn_db(session_id, user_id, messages),
@@ -324,6 +329,38 @@ class MemoryStore:
             self.stats["db_failures"] += 1
         return []
 
+    async def session_owner(self, session_id: str) -> Optional[str]:
+        """Best-effort owner of a session (mirror first, then the DB).
+
+        None when the session is unknown everywhere — callers treat that as
+        "new session the current user may claim", never as cross-user access.
+        """
+        owner = self._mem_session_users.get(session_id)
+        if owner is not None:
+            return owner
+        try:
+            if await self._ensure_db():
+                from sqlalchemy import select
+
+                t = self._tables["messages"]
+                async with self._session_factory() as session:
+                    row = (
+                        await session.execute(
+                            select(t.c.user_id).where(t.c.session_id == session_id).limit(1)
+                        )
+                    ).first()
+                return str(row[0]) if row else None
+        except Exception:
+            self.stats["db_failures"] += 1
+        return None
+
+    def _mirror_session_messages(self, user_id: str, session_id: str) -> list[ChatMessage]:
+        """Mirror read that enforces ownership (the mirror is keyed by
+        session id only, so this check is the whole access control)."""
+        if self._mem_session_users.get(session_id) != user_id:
+            return []
+        return list(self._mem_messages.get(session_id, []))
+
     async def get_session_messages(self, user_id: str, session_id: str) -> list[ChatMessage]:
         """Return one session's messages, oldest first, scoped to `user_id`.
 
@@ -331,8 +368,9 @@ class MemoryStore:
         (the API maps this to 404). When the database is unavailable — or
         lacks a turn that only reached the in-memory mirror (a drained chat
         run whose DB write failed) — falls back to the mirror, which is keyed
-        by session id only: same degraded-mode trade-off as delete_session,
-        and session ids are client-generated UUIDs.
+        by session id only: the mirror fallback is therefore gated on the
+        recorded session owner, so a foreign session id NEVER serves another
+        user's turns, in any mode.
         """
         try:
             messages = await asyncio.wait_for(
@@ -347,7 +385,7 @@ class MemoryStore:
                 "memory get_session_messages failed; using the in-memory mirror",
                 exc_info=True,
             )
-        return list(self._mem_messages.get(session_id, []))
+        return self._mirror_session_messages(user_id, session_id)
 
     async def _get_session_messages_db(self, user_id: str, session_id: str) -> list[ChatMessage]:
         if not await self._ensure_db():
@@ -397,9 +435,14 @@ class MemoryStore:
                     return result.rowcount or 0
         except Exception:
             self.stats["db_failures"] += 1
-        if not db_ok and session_id in self._mem_messages:
+        if (
+            not db_ok
+            and session_id in self._mem_messages
+            and self._mem_session_users.get(session_id) == user_id
+        ):
             deleted = len(self._mem_messages[session_id])
             del self._mem_messages[session_id]
+            self._mem_session_users.pop(session_id, None)
             return deleted
         return 0
 

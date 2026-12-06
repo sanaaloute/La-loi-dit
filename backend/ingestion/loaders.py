@@ -62,7 +62,12 @@ def _read_text_file(path: Path) -> str:
     return raw.decode("utf-8", errors="replace")
 
 
-def load_pdf(path: Union[str, Path]) -> ExtractedDocument:
+def load_pdf(
+    path: Union[str, Path],
+    *,
+    max_pages: Optional[int] = None,
+    ocr_max_pages: Optional[int] = None,
+) -> ExtractedDocument:
     """Extract per-page text from a PDF via PyMuPDF.
 
     Pages yielding little or no text (scanned pages) are recorded in
@@ -76,6 +81,11 @@ def load_pdf(path: Union[str, Path]) -> ExtractedDocument:
     lost spaces, orphan "Article" headings — old Assemblée scans) are also
     re-OCR'd when the page actually carries an image; they are noted in
     ``metadata["ocr_badlayer_pages"]``.
+
+    ``max_pages`` rejects over-long documents outright and
+    ``ocr_max_pages`` overrides the settings-level OCR page cap — both are
+    used by the user-upload paths (chat attachments, dossiers) as
+    resource-exhaustion guards; corpus ingestion leaves them unset.
     """
     p = Path(path)
     if not p.is_file():
@@ -90,6 +100,10 @@ def load_pdf(path: Union[str, Path]) -> ExtractedDocument:
 
     try:
         with pymupdf.open(str(p)) as pdf:
+            if max_pages is not None and pdf.page_count > max_pages:
+                raise IngestionError(
+                    f"PDF too long: {pdf.page_count} pages (max {max_pages})"
+                )
             pages: list[str] = []
             for page in pdf:
                 try:
@@ -115,13 +129,20 @@ def load_pdf(path: Union[str, Path]) -> ExtractedDocument:
                 ocr_needed = sorted(set(ocr_needed) | set(bad_layer))
             if ocr_needed:
                 metadata["ocr_needed_pages"] = ocr_needed
-                _ocr_scanned_pages(pdf, pages, ocr_needed, metadata, replace_pages=frozenset(bad_layer))
+                _ocr_scanned_pages(
+                    pdf,
+                    pages,
+                    ocr_needed,
+                    metadata,
+                    replace_pages=frozenset(bad_layer),
+                    ocr_max_pages=ocr_max_pages,
+                )
     except IngestionError:
         raise
     except Exception as exc:
         # Hard PyMuPDF failure (file unopenable/uniterable): try pypdf on the
         # whole document before declaring it unreadable.
-        return _load_pdf_pypdf(p, exc)
+        return _load_pdf_pypdf(p, exc, max_pages=max_pages)
 
     return ExtractedDocument(name=p.name, text="\n\n".join(pages), pages=pages, metadata=metadata)
 
@@ -197,11 +218,17 @@ def _bad_layer_pages(pdf: Any, pages: list[str]) -> list[int]:
     return flagged
 
 
-def _load_pdf_pypdf(p: Path, mupdf_error: Exception) -> ExtractedDocument:
+def _load_pdf_pypdf(
+    p: Path, mupdf_error: Exception, *, max_pages: Optional[int] = None
+) -> ExtractedDocument:
     """Whole-document pypdf fallback when PyMuPDF cannot open/read the file."""
     reader = _pypdf_reader(p)
     if reader is None:
         raise IngestionError(f"Failed to read PDF {p}: {mupdf_error}") from mupdf_error
+    if max_pages is not None and len(reader.pages) > max_pages:
+        raise IngestionError(
+            f"PDF too long: {len(reader.pages)} pages (max {max_pages})"
+        )
     logger.warning("PyMuPDF failed on %s (%s); using pypdf fallback", p, mupdf_error)
     try:
         pages: list[str] = []
@@ -229,6 +256,8 @@ def _ocr_scanned_pages(
     ocr_needed: list[int],
     metadata: dict[str, Any],
     replace_pages: frozenset[int] = frozenset(),
+    *,
+    ocr_max_pages: Optional[int] = None,
 ) -> None:
     """OCR textless pages with PaddleOCR. Best-effort, never raises.
 
@@ -236,7 +265,9 @@ def _ocr_scanned_pages(
     its own child process, so a crash/timeout costs one batch — not the whole
     document — and per-run memory stays bounded regardless of document length.
     ``ocr_max_pages`` > 0 restores the old hard cap (skipped pages noted in
-    metadata); the default (0) OCRs every page.
+    metadata); the default (0) OCRs every page. The explicit
+    ``ocr_max_pages`` argument overrides the settings value (user-upload
+    paths cap OCR harder than corpus ingestion).
 
     OCR text replaces a page only when it is longer than what the embedded
     layer gave — except for ``replace_pages`` (broken embedded layers flagged
@@ -251,7 +282,7 @@ def _ocr_scanned_pages(
     from backend.core.config import get_settings
 
     settings = get_settings()
-    max_pages = settings.ocr_max_pages
+    max_pages = ocr_max_pages if ocr_max_pages is not None else settings.ocr_max_pages
     if max_pages > 0:
         to_process, skipped = ocr_needed[:max_pages], ocr_needed[max_pages:]
         if skipped:
@@ -466,11 +497,17 @@ def _strip_markdown(raw: str) -> str:
     return text
 
 
-async def load_any(path: Union[str, Path]) -> ExtractedDocument:
+async def load_any(
+    path: Union[str, Path],
+    *,
+    max_pages: Optional[int] = None,
+    ocr_max_pages: Optional[int] = None,
+) -> ExtractedDocument:
     """Dispatch to the right loader based on file extension.
 
     Raises :class:`IngestionError` for unsupported extensions or unreadable
-    files. Runs the synchronous loaders in a worker thread.
+    files. Runs the synchronous loaders in a worker thread. ``max_pages`` /
+    ``ocr_max_pages`` only affect the PDF loader (user-upload guards).
     """
     p = Path(path)
     kind = SUPPORTED_EXTENSIONS.get(p.suffix.lower())
@@ -479,8 +516,11 @@ async def load_any(path: Union[str, Path]) -> ExtractedDocument:
             f"Unsupported file extension '{p.suffix}' for {p}. "
             f"Supported: {sorted(SUPPORTED_EXTENSIONS)}"
         )
+    if kind == "pdf":
+        return await asyncio.to_thread(
+            load_pdf, p, max_pages=max_pages, ocr_max_pages=ocr_max_pages
+        )
     loaders = {
-        "pdf": load_pdf,
         "docx": load_docx,
         "html": load_html,
         "txt": load_txt,
