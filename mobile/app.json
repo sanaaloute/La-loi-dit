@@ -2,7 +2,7 @@
   "expo": {
     "name": "Yawoto",
     "slug": "yawoto",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "scheme": "yawoto",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
