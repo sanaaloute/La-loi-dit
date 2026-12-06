@@ -55,10 +55,10 @@ async def keyword_search(ctx: Any, state: Any, args: KeywordSearchArgs) -> list[
 
     retriever = ctx.extras.get("bm25")
     if retriever is None:
-        retriever = BM25Retriever()
+        retriever = BM25Retriever(loader=getattr(ctx.vector_store, "get_by_ids", None))
         ctx.extras["bm25"] = retriever
     filters = dict(args.filters)
-    return retriever.search(args.query, top_k=args.top_k, filters=filters or None)
+    return await retriever.search(args.query, top_k=args.top_k, filters=filters or None)
 
 
 @tool("official_source_search", "Search Burkina Faso official sources (government, gazette, OHADA, etc.).")

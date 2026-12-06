@@ -48,7 +48,10 @@ def test_hydrate_and_refresh_from_shared_vector_store(tmp_path):
     hydrated = asyncio.run(hydrate_bm25(ctx))
 
     assert hydrated.size == 3
-    assert hydrated.search("licenciement", top_k=3)[0].chunk_id == "child-1"
+    hits = asyncio.run(hydrated.search("licenciement", top_k=3))
+    assert hits[0].chunk_id == "child-1"
+    # Query-time hydration: full content comes back from the vector store.
+    assert hits[0].content == "Le préavis de licenciement est d'un mois."
     assert ctx.extras["bm25_chunk_count"] == 3
 
     second = EvidenceChunk(
@@ -63,5 +66,5 @@ def test_hydrate_and_refresh_from_shared_vector_store(tmp_path):
     refreshed = asyncio.run(hydrate_bm25(ctx))
 
     assert refreshed.size == 4
-    assert refreshed.search("divorce", top_k=3)[0].chunk_id == "child-2"
+    assert asyncio.run(refreshed.search("divorce", top_k=3))[0].chunk_id == "child-2"
     assert ctx.extras["bm25_chunk_count"] == 4

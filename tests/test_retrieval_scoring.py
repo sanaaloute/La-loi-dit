@@ -29,7 +29,7 @@ def test_bm25_and_vector_scores_are_absolute_not_forced_to_one():
     retriever = BM25Retriever()
     retriever.add_documents(chunks)
 
-    result = retriever.search("licenciement", top_k=1)
+    result = asyncio.run(retriever.search("licenciement", top_k=1))
 
     assert result[0].chunk_id == "match"
     assert 0.0 < result[0].retrieval_score < 1.0

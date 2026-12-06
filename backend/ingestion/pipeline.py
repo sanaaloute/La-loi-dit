@@ -1071,7 +1071,7 @@ async def _run_cli(args: argparse.Namespace) -> int:
     from backend.core.context import build_context  # lazy: wires other subsystems
     from backend.ingestion.ingest_lock import LOCK_FILENAME, ingestion_lock
 
-    ctx = await build_context()
+    ctx = await build_context(hydrate_bm25_index=False)
     pipeline = IngestionPipeline(ctx)
     target = Path(args.target)
 

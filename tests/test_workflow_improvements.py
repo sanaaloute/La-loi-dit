@@ -62,7 +62,7 @@ def test_bm25_french_stemming_and_stopwords():
             ),
         ]
     )
-    hits = retriever.search("licenciement droits salaries", top_k=3)
+    hits = asyncio.run(retriever.search("licenciement droits salaries", top_k=3))
     assert len(hits) >= 1
     assert hits[0].chunk_id == "c1"
 

@@ -146,7 +146,7 @@ async def evaluate(dataset_path: str, out_path: str, live: bool = False) -> dict
         # short queries is essentially random as the corpus grows).
         from backend.retrieval.bm25 import BM25Retriever
 
-        bm25 = BM25Retriever()
+        bm25 = BM25Retriever(loader=ctx.vector_store.get_by_ids)
         bm25.add_documents(chunks)
         ctx.extras["bm25"] = bm25
     graph = build_graph(ctx)

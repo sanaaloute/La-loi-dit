@@ -45,7 +45,7 @@ Key modules:
 | Planning | `backend/planner/agent.py` | LLM decomposition incl. the "salarié licencié" example; heuristic fallback (non-decomposing by design) |
 | Retrieval | `backend/retrieval/` | hybrid workers, RRF (`rrf_k=60`), heuristic+LLM rerank, relevance floor |
 | Vector store | `backend/vectorstore/` | Milvus (server/Lite) + in-memory fallback; HNSW/COSINE |
-| BM25 | `backend/retrieval/bm25.py` | `rank_bm25` with French tokenizer, accent stripping |
+| BM25 | `backend/retrieval/bm25.py` | posting-list BM25 (rank_bm25-parity) with French tokenizer, accent stripping; full text hydrated from the vector store at query time |
 | Authority | `backend/core/models.py`, `core/constants.py`, `search/sources.py` | 16-level `AuthorityLevel`, `AUTHORITY_WEIGHTS`, domain→authority map |
 | Ingestion | `backend/ingestion/` | pypdf/python-docx/BS4/txt/md loaders, legal parent-child chunking, SHA256 versioning, crawler, freshness monitor |
 | LLM | `backend/core/llm.py` | LiteLLM multi-provider + failover + mock offline mode |

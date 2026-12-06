@@ -91,10 +91,12 @@ class KeywordWorker(BaseWorker):
 
         retriever: Optional[Any] = self.ctx.extras.get("bm25")
         if retriever is None:
-            retriever = BM25Retriever()
+            retriever = BM25Retriever(
+                loader=getattr(self.ctx.vector_store, "get_by_ids", None)
+            )
             self.ctx.extras["bm25"] = retriever
         top_k = max(task.top_k, self._fetch_k())
-        return retriever.search(task.query, top_k=top_k, filters=task.filters or None)
+        return await retriever.search(task.query, top_k=top_k, filters=task.filters or None)
 
 
 class _OrchestratorWorker(BaseWorker):

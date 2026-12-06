@@ -40,8 +40,19 @@ class AppContext:
     infra_status: dict[str, str] = field(default_factory=dict)
 
 
-async def build_context(settings: Optional[Settings] = None) -> AppContext:
-    """Build the default production context (adapters auto-fallback offline)."""
+async def build_context(
+    settings: Optional[Settings] = None,
+    *,
+    hydrate_bm25_index: bool = True,
+) -> AppContext:
+    """Build the default production context (adapters auto-fallback offline).
+
+    ``hydrate_bm25_index=False`` skips loading the whole corpus into the
+    in-memory BM25 keyword index. The ingestion CLI uses it: ingestion never
+    retrieves, and hydrating + per-document full-index rebuilds pushed the
+    ingest process alone to multiple GB of RSS on the grown corpus (the API
+    re-hydrates BM25 itself when the corpus generation changes).
+    """
     settings = settings or get_settings()
     settings.ensure_data_dir()
 
@@ -71,12 +82,17 @@ async def build_context(settings: Optional[Settings] = None) -> AppContext:
 
     from backend.retrieval.bm25 import BM25Retriever, hydrate_bm25
 
-    try:
-        await hydrate_bm25(ctx)
-    except Exception as exc:
-        ctx.extras["bm25"] = BM25Retriever()
-        ctx.extras["bm25_error"] = str(exc)
-        logger.warning("BM25 hydration failed; keyword search starts empty", exc_info=True)
+    if hydrate_bm25_index:
+        try:
+            await hydrate_bm25(ctx)
+        except Exception as exc:
+            ctx.extras["bm25"] = BM25Retriever(
+                loader=getattr(ctx.vector_store, "get_by_ids", None)
+            )
+            ctx.extras["bm25_error"] = str(exc)
+            logger.warning("BM25 hydration failed; keyword search starts empty", exc_info=True)
+    # Skipped mode: leave ctx.extras without "bm25" — ingestion's BM25 hooks
+    # no-op on a missing corpus, and the API refreshes its index from Milvus.
 
     from backend.retrieval.coordinator import RetrievalCoordinator
 
