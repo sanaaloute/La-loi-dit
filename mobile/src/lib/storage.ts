@@ -7,10 +7,6 @@ const TOKEN_KEY = "yawoto.token";
 const REFRESH_TOKEN_KEY = "yawoto.refresh_token";
 const SESSION_KEY = "yawoto.session_id";
 
-// Allow a small amount of client clock skew so a token is not discarded the
-// instant its server-issued `exp` is reached.
-const CLOCK_SKEW_LEEWAY_MS = 60 * 1000;
-
 // ---------------------------------------------------------------------------
 // JWT helpers (no atob in Hermes: manual base64url decoding)
 // ---------------------------------------------------------------------------
@@ -47,12 +43,6 @@ export function parseJwtPayload(token: string): { exp?: number } | null {
   } catch {
     return null;
   }
-}
-
-export function isTokenExpired(token: string): boolean {
-  const payload = parseJwtPayload(token);
-  if (!payload?.exp) return false;
-  return payload.exp * 1000 < Date.now() + CLOCK_SKEW_LEEWAY_MS;
 }
 
 export function tokenSecondsLeft(token: string): number | null {
@@ -112,25 +102,21 @@ export async function loadStoredAuth(): Promise<string | null> {
     safeGet(REFRESH_TOKEN_KEY),
     safeGet(SESSION_KEY),
   ]);
-  tokenCache = token && !isTokenExpired(token) ? token : null;
-  if (token && !tokenCache) safeSet(TOKEN_KEY, null);
+  // Keep even an expired access token: the refresh flow renews it silently.
+  tokenCache = token;
   refreshTokenCache = refreshToken || null;
   sessionCache = sessionId;
   return tokenCache;
 }
 
 export function getToken(): string | null {
-  if (!tokenCache) return null;
-  if (isTokenExpired(tokenCache)) {
-    tokenCache = null;
-    safeSet(TOKEN_KEY, null);
-    notifyAuthChange();
-    return null;
-  }
+  // Presence, not validity: an expired access token is renewed silently by
+  // ensureFreshToken()/apiFetch. Only an explicit logout or a failed refresh
+  // (clearToken) ends the session — expiry alone must never sign out.
   return tokenCache;
 }
 
-/** Raw token without the expiry check (refresh needs the expired value). */
+/** Alias kept for the refresh flow, which needs the token even when expired. */
 export function getTokenUnchecked(): string | null {
   return tokenCache;
 }

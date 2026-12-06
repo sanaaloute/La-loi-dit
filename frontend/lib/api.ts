@@ -114,6 +114,28 @@ export interface ChatRequest {
   user_id?: string | null;
   language?: string | null;
   scenario_date?: string | null; // YYYY-MM-DD
+  attachment_ids?: string[]; // ids from uploadChatAttachment (pro/cabinet)
+}
+
+export interface ChatAttachment {
+  id: string;
+  name: string;
+  kind: "document" | "image" | "audio";
+  size_bytes: number;
+  char_count: number;
+  created_at: string;
+}
+
+/** Upload one file (document/image/audio, ≤10 MB) for use as chat context. */
+export async function uploadChatAttachment(file: File, token: string): Promise<ChatAttachment> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  const res = await apiFetch("/chat/attachments", { method: "POST", token, body: form });
+  if (!res.ok) {
+    const detail = await safeDetail(res);
+    throw new ApiError(detail ?? `Échec de l'envoi du fichier (${res.status})`, res.status);
+  }
+  return (await res.json()) as ChatAttachment;
 }
 
 export interface ChatResponse {
@@ -239,10 +261,8 @@ export interface UsageResponse {
   tier: Tier;
   daily_budget: number; // backward-compatible alias of daily_token_budget
   daily_token_budget: number;
-  daily_request_budget: number;
   today: { tokens_in: number; tokens_out: number; requests: number };
   remaining_tokens: number;
-  remaining_requests: number;
   credits: CreditsState;
   history: UsageDay[]; // last 30 days, most recent first; zero-activity days omitted
 }
@@ -326,10 +346,6 @@ const SESSION_KEY = "legal_ai_session_id";
 
 export const AUTH_CHANGE_EVENT = "legal-ai-auth-change";
 
-// Allow a small amount of client clock skew so a token is not discarded the
-// instant its server-issued `exp` is reached.
-const CLOCK_SKEW_LEEWAY_MS = 60 * 1000;
-
 function parseJwtPayload(token: string): { exp?: number } | null {
   try {
     const payload = token.split(".")[1];
@@ -341,12 +357,6 @@ function parseJwtPayload(token: string): { exp?: number } | null {
   }
 }
 
-export function isTokenExpired(token: string): boolean {
-  const payload = parseJwtPayload(token);
-  if (!payload?.exp) return false;
-  return payload.exp * 1000 < Date.now() + CLOCK_SKEW_LEEWAY_MS;
-}
-
 function notifyAuthChange() {
   if (typeof window === "undefined") return;
   window.dispatchEvent(
@@ -356,14 +366,10 @@ function notifyAuthChange() {
 
 export function getToken(): string | null {
   if (typeof window === "undefined") return null;
-  const token = window.localStorage.getItem(TOKEN_KEY);
-  if (!token) return null;
-  if (isTokenExpired(token)) {
-    window.localStorage.removeItem(TOKEN_KEY);
-    notifyAuthChange();
-    return null;
-  }
-  return token;
+  // Presence, not validity: an expired access token is renewed silently by
+  // ensureFreshToken()/apiFetch. Only an explicit logout or a failed refresh
+  // (clearToken) ends the session — expiry alone must never sign out.
+  return window.localStorage.getItem(TOKEN_KEY);
 }
 
 export function setToken(token: string | null): void {
@@ -747,6 +753,7 @@ export async function streamChat(
   if (request.session_id) params.set("session_id", request.session_id);
   if (request.language) params.set("language", request.language);
   if (request.scenario_date) params.set("scenario_date", request.scenario_date);
+  if (request.attachment_ids?.length) params.set("attachments", request.attachment_ids.join(","));
 
   const res = await apiFetch(`/chat/stream?${params.toString()}`, {
     headers: { Accept: "text/event-stream" },
@@ -1462,7 +1469,6 @@ export interface Plan {
   purchasable: boolean;
   highlight: boolean;
   monthly_credits: number;
-  daily_request_budget: number;
   perks: string[];
 }
 
@@ -1574,6 +1580,14 @@ export interface ShareInput {
   confidence: number;
 }
 
+/** Preferred share payload: reference a STORED assistant message; the
+ * server snapshots its real content (anti-abuse). `sessionId` alone shares
+ * the latest assistant message of the session. */
+export interface ShareSessionInput {
+  session_id: string;
+  index?: number;
+}
+
 export interface ShareResponse {
   token: string;
   /** "/partage/<token>" — prepend window.location.origin for the public URL. */
@@ -1588,7 +1602,10 @@ export interface SharedAnswer {
   created_at: string;
 }
 
-export async function createShare(payload: ShareInput, token?: string | null): Promise<ShareResponse> {
+export async function createShare(
+  payload: ShareInput | ShareSessionInput,
+  token?: string | null,
+): Promise<ShareResponse> {
   const res = await apiFetch("/share", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1740,18 +1757,6 @@ export interface AdminUsageResponse {
   per_user: AdminUsageRow[];
   totals: Record<string, number>;
 }
-
-export interface DailyBudgets {
-  daily_token_budget: number;
-  daily_request_budget: number;
-}
-
-export interface DailyBudgetsResponse {
-  effective: DailyBudgets;
-  defaults: DailyBudgets;
-}
-
-export type DailyBudgetPatch = Partial<DailyBudgets>;
 
 export interface ProvidersResponse {
   infra: Record<string, unknown>;
@@ -1952,12 +1957,6 @@ export const adminApi = {
   deleteUser: (id: string) =>
     adminRequest<void>(`/users/${encodeURIComponent(id)}`, { method: "DELETE" }),
   usage: (days = 30) => adminRequest<AdminUsageResponse>(`/usage?days=${days}`),
-  dailyBudgets: () => adminRequest<DailyBudgetsResponse>("/settings/daily-budgets"),
-  patchDailyBudgets: (body: DailyBudgetPatch) =>
-    adminRequest<DailyBudgetsResponse>("/settings/daily-budgets", {
-      method: "PATCH",
-      json: body,
-    }),
   providers: () => adminRequest<ProvidersResponse>("/providers"),
   folders: () => adminRequest<FoldersResponse>("/documents/folders"),
   createFolder: (name: string) =>
