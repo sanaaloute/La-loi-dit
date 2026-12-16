@@ -136,6 +136,12 @@ def role_model_configs(settings: Settings, tier: Optional[str] = None) -> dict[s
         if model and model.strip():
             configs[role]["model"] = model.strip()
     tier_key = (tier or "").strip().lower()
+    if not tier_key:
+        # System/background calls (ingestion classification, offline scripts)
+        # carry no user tier: give them the provider's base-tier lineup so
+        # they never fall back to the Afrikia-only dev defaults on providers
+        # whose models live under different ids (OpenRouter).
+        tier_key = "gratuit"
     if tier_key:
         provider = (settings.llm_provider or "").strip().lower()
         tier_models = dict(TIER_ROLE_MODELS.get(provider, {}).get(tier_key, {}))

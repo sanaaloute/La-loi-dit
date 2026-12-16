@@ -88,6 +88,16 @@ def test_tier_lineups(openrouter_settings):
         }
 
 
+def test_no_tier_uses_base_tier_lineup(openrouter_settings):
+    # System/background calls (ingestion classification, offline scripts)
+    # pass no user tier: they must get a valid provider model, not the
+    # Afrikia-only dev defaults (qwen2.5-7b is invalid on OpenRouter).
+    configs = role_model_configs(openrouter_settings, None)
+    assert {role: cfg["model"] for role, cfg in configs.items()} == {
+        role: "deepseek/deepseek-v4-flash" for role in configs
+    }
+
+
 def test_tier_allotments(openrouter_settings):
     assert catalog.get_tier("gratuit", settings=openrouter_settings)["monthly_credits"] == 60
     assert catalog.get_tier("pro", settings=openrouter_settings)["monthly_credits"] == 500
