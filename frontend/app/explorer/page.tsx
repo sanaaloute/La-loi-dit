@@ -81,6 +81,62 @@ const DOC_TYPE_LABELS: Record<string, string> = {
   other: "Autre",
 };
 
+// French labels for the legal-domain taxonomy (data/legal_domains.json).
+// Unknown/new slugs fall back to a humanized slug so taxonomy additions
+// never break the UI before this map is updated.
+const DOMAIN_LABELS: Record<string, string> = {
+  constitution: "Constitution",
+  criminal_law: "Droit pénal",
+  civil_law: "Droit civil",
+  family_code: "Droit de la famille",
+  labor_code: "Droit du travail",
+  tax_law: "Droit fiscal",
+  commercial_law: "Droit commercial",
+  ohada_law: "Droit OHADA",
+  administrative_law: "Droit administratif",
+  land_law: "Droit foncier",
+  procurement_law: "Marchés publics",
+  environmental_law: "Droit de l'environnement",
+  immigration: "Immigration",
+  public_service: "Fonction publique",
+  elections: "Élections",
+  health_regulations: "Réglementation sanitaire",
+  education_regulations: "Droit de l'éducation",
+  government_procedures: "Démarches administratives",
+  traffic_law: "Droit de la circulation",
+  social_security: "Sécurité sociale",
+  mining_law: "Droit minier",
+  digital_law: "Numérique et télécommunications",
+  customs_law: "Douanes",
+  agriculture_law: "Agriculture et élevage",
+  water_energy: "Eau et énergie",
+  transport_law: "Transports",
+  public_finance: "Finances publiques",
+  banking_law: "Banque et monnaie",
+  insurance_law: "Assurances",
+  justice_organization: "Organisation judiciaire",
+  decentralization: "Collectivités locales",
+  consumer_law: "Consommation et concurrence",
+  investment_law: "Investissements",
+  cooperatives: "Coopératives et mutuelles",
+  forestry_wildlife: "Forêts et faune",
+  culture_tourism: "Culture et tourisme",
+  defense_security: "Défense et sécurité nationale",
+  press_media: "Communication et médias",
+  civil_status: "État civil et nationalité",
+  urbanism_housing: "Urbanisme et habitat",
+  intellectual_property: "Propriété intellectuelle",
+  human_rights: "Droits humains",
+  youth_sports: "Jeunesse et sports",
+};
+
+function domainLabel(slug: string): string {
+  return (
+    DOMAIN_LABELS[slug] ??
+    slug.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+  );
+}
+
 const SEARCH_DEBOUNCE_MS = 350;
 const SEARCH_TOP_K = 24;
 /** Cards shown per category section in the "Tout" overview. */
@@ -143,6 +199,14 @@ function DocCard({
           <Badge label={DOC_TYPE_LABELS[doc.document_type] ?? doc.document_type} />
         )}
         {doc.authority && <Badge label={AUTHORITY_LABELS[doc.authority] ?? doc.authority} />}
+        {(doc.legal_domains ?? []).slice(0, 2).map((d) => (
+          <span
+            key={d}
+            className="rounded-full border border-accent/30 bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent"
+          >
+            {domainLabel(d)}
+          </span>
+        ))}
       </span>
       {doc.law_number && (
         <span className="pt-1.5 text-[11px] text-gray-500">n° {doc.law_number}</span>
@@ -184,6 +248,7 @@ export default function ExplorerPage() {
 
   /** "" = overview of every category; otherwise a folder key ("bf", …). */
   const [category, setCategory] = useState("");
+  const [domain, setDomain] = useState("");
   const [page, setPage] = useState(1);
 
   const [selectedDoc, setSelectedDoc] = useState<SourceListItem | null>(null);
@@ -257,6 +322,7 @@ export default function ExplorerPage() {
   const grouped = useMemo(() => {
     const byFolder = new Map<string, SourceListItem[]>();
     for (const src of sources ?? []) {
+      if (domain && !(src.legal_domains ?? []).includes(domain)) continue;
       const list = byFolder.get(src.folder) ?? [];
       list.push(src);
       byFolder.set(src.folder, list);
@@ -278,6 +344,19 @@ export default function ExplorerPage() {
           : "Autres"),
       docs: byFolder.get(folder) ?? [],
     }));
+  }, [sources, domain]);
+
+  /** Domain facets over the unfiltered corpus: slug, French label, doc count. */
+  const domainFacets = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const src of sources ?? []) {
+      for (const d of src.legal_domains ?? []) {
+        counts.set(d, (counts.get(d) ?? 0) + 1);
+      }
+    }
+    return [...counts.entries()]
+      .map(([slug, count]) => ({ slug, count, label: domainLabel(slug) }))
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
   }, [sources]);
 
   /** Veille: legal-text publications detected in the last 3 months. */
@@ -293,6 +372,11 @@ export default function ExplorerPage() {
 
   function selectCategory(next: string) {
     setCategory(next);
+    setPage(1);
+  }
+
+  function selectDomain(next: string) {
+    setDomain(next);
     setPage(1);
   }
 
@@ -594,9 +678,43 @@ export default function ExplorerPage() {
                 ))}
               </div>
 
+              {/* Legal-domain filter: facets are computed from the corpus, so
+                  taxonomy additions appear here without a backend change. */}
+              {domainFacets.length > 0 && (
+                <div className="mb-6 flex flex-wrap items-center gap-2">
+                  <label htmlFor="domain-filter" className="text-xs font-medium text-gray-500">
+                    Domaine juridique
+                  </label>
+                  <select
+                    id="domain-filter"
+                    value={domain}
+                    onChange={(e) => selectDomain(e.target.value)}
+                    className="max-w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs text-gray-700 focus:border-accent/60 focus:outline-none"
+                  >
+                    <option value="">Tous les domaines</option>
+                    {domainFacets.map((f) => (
+                      <option key={f.slug} value={f.slug}>
+                        {f.label} ({f.count})
+                      </option>
+                    ))}
+                  </select>
+                  {domain && (
+                    <button
+                      type="button"
+                      onClick={() => selectDomain("")}
+                      className="text-xs font-medium text-accent transition-colors hover:text-accent-hover"
+                    >
+                      Effacer le filtre
+                    </button>
+                  )}
+                </div>
+              )}
+
               {grouped.length === 0 ? (
                 <p className="py-10 text-center text-sm text-gray-500">
-                  Aucun document indexé pour le moment.
+                  {domain
+                    ? "Aucun document classé dans ce domaine pour le moment."
+                    : "Aucun document indexé pour le moment."}
                 </p>
               ) : category === "" ? (
                 /* Overview: one section per category, preview cards + "voir tout". */

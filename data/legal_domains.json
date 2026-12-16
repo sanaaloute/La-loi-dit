@@ -1,24 +1,408 @@
 {
  "version": 1,
  "domains": {
-  "constitution": {"label": "Constitution", "keywords": ["constitution", "transition"]},
-  "criminal_law": {"label": "Droit pénal", "keywords": ["pénal", "penal", "infraction", "crime", "délit", "criminal"]},
-  "civil_law": {"label": "Droit civil", "keywords": ["civil", "contrat", "responsabilité civile", "droit commercial général", "prescription", "forclusion"]},
-  "family_code": {"label": "Droit de la famille", "keywords": ["famille", "mariage", "divorce", "filiation"]},
-  "labor_code": {"label": "Droit du travail", "keywords": ["travail", "licenci", "salaire", "salari", "employeur", "preavis"]},
-  "tax_law": {"label": "Droit fiscal", "keywords": ["impôt", "impots", "fiscal", "taxe", "tva"]},
-  "commercial_law": {"label": "Droit commercial", "keywords": ["commercial", "société", "commerce", "ohada", "sarl", "sa ", "sociétés commerciales"]},
-  "ohada_law": {"label": "Droit OHADA", "keywords": ["ohada", "acte uniforme"]},
-  "administrative_law": {"label": "Droit administratif", "keywords": ["administratif", "administration", "fonction publique"]},
-  "land_law": {"label": "Droit foncier", "keywords": ["foncier", "terrain", "propriété"]},
-  "procurement_law": {"label": "Marchés publics", "keywords": ["marchés publics", "appel d'offres"]},
-  "environmental_law": {"label": "Droit de l'environnement", "keywords": ["environnement", "pollution"]},
-  "immigration": {"label": "Immigration", "keywords": ["immigration", "visa", "titre de séjour", "étranger"]},
-  "public_service": {"label": "Fonction publique", "keywords": ["fonction publique", "fonctionnaire"]},
-  "elections": {"label": "Élections", "keywords": ["élection", "élections", "ceni", "vote"]},
-  "health_regulations": {"label": "Réglementation sanitaire", "keywords": ["santé", "hôpital"]},
-  "education_regulations": {"label": "Droit de l'éducation", "keywords": ["éducation", "école", "université"]},
-  "government_procedures": {"label": "Démarches administratives", "keywords": ["procédure", "guichet"]},
-  "traffic_law": {"label": "Droit de la circulation", "keywords": ["code de la route", "exces de vitesse", "permis de conduire", "circulation", "amende", "radar", "conduite"]}
+  "constitution": {
+   "label": "Constitution",
+   "keywords": [
+    "constitution",
+    "transition"
+   ]
+  },
+  "criminal_law": {
+   "label": "Droit pénal",
+   "keywords": [
+    "pénal",
+    "penal",
+    "infraction",
+    "crime",
+    "délit",
+    "criminal"
+   ]
+  },
+  "civil_law": {
+   "label": "Droit civil",
+   "keywords": [
+    "civil",
+    "contrat",
+    "responsabilité civile",
+    "droit commercial général",
+    "prescription",
+    "forclusion"
+   ]
+  },
+  "family_code": {
+   "label": "Droit de la famille",
+   "keywords": [
+    "famille",
+    "mariage",
+    "divorce",
+    "filiation"
+   ]
+  },
+  "labor_code": {
+   "label": "Droit du travail",
+   "keywords": [
+    "travail",
+    "licenci",
+    "salaire",
+    "salari",
+    "employeur",
+    "preavis"
+   ]
+  },
+  "tax_law": {
+   "label": "Droit fiscal",
+   "keywords": [
+    "impôt",
+    "impots",
+    "fiscal",
+    "taxe",
+    "tva"
+   ]
+  },
+  "commercial_law": {
+   "label": "Droit commercial",
+   "keywords": [
+    "commercial",
+    "société",
+    "commerce",
+    "ohada",
+    "sarl",
+    "sa ",
+    "sociétés commerciales"
+   ]
+  },
+  "ohada_law": {
+   "label": "Droit OHADA",
+   "keywords": [
+    "ohada",
+    "acte uniforme"
+   ]
+  },
+  "administrative_law": {
+   "label": "Droit administratif",
+   "keywords": [
+    "administratif",
+    "administration",
+    "fonction publique"
+   ]
+  },
+  "land_law": {
+   "label": "Droit foncier",
+   "keywords": [
+    "foncier",
+    "terrain",
+    "propriété"
+   ]
+  },
+  "procurement_law": {
+   "label": "Marchés publics",
+   "keywords": [
+    "marchés publics",
+    "appel d'offres"
+   ]
+  },
+  "environmental_law": {
+   "label": "Droit de l'environnement",
+   "keywords": [
+    "environnement",
+    "pollution"
+   ]
+  },
+  "immigration": {
+   "label": "Immigration",
+   "keywords": [
+    "immigration",
+    "visa",
+    "titre de séjour",
+    "étranger"
+   ]
+  },
+  "public_service": {
+   "label": "Fonction publique",
+   "keywords": [
+    "fonction publique",
+    "fonctionnaire"
+   ]
+  },
+  "elections": {
+   "label": "Élections",
+   "keywords": [
+    "élection",
+    "élections",
+    "ceni",
+    "vote"
+   ]
+  },
+  "health_regulations": {
+   "label": "Réglementation sanitaire",
+   "keywords": [
+    "santé",
+    "hôpital"
+   ]
+  },
+  "education_regulations": {
+   "label": "Droit de l'éducation",
+   "keywords": [
+    "éducation",
+    "école",
+    "université"
+   ]
+  },
+  "government_procedures": {
+   "label": "Démarches administratives",
+   "keywords": [
+    "procédure",
+    "guichet"
+   ]
+  },
+  "traffic_law": {
+   "label": "Droit de la circulation",
+   "keywords": [
+    "code de la route",
+    "exces de vitesse",
+    "permis de conduire",
+    "circulation",
+    "amende",
+    "radar",
+    "conduite"
+   ]
+  },
+  "social_security": {
+   "label": "Sécurité sociale",
+   "keywords": [
+    "securite sociale",
+    "cnss",
+    "pension",
+    "retraite",
+    "cotisation sociale",
+    "assurance sociale"
+   ]
+  },
+  "mining_law": {
+   "label": "Droit minier",
+   "keywords": [
+    "minier",
+    "miniere",
+    "orpaillage",
+    "geologique",
+    "substances minerales"
+   ]
+  },
+  "digital_law": {
+   "label": "Numérique et télécommunications",
+   "keywords": [
+    "numerique",
+    "telecommunication",
+    "arcep",
+    "internet",
+    "donnees personnelles",
+    "cyber",
+    "communications electroniques",
+    "postes et"
+   ]
+  },
+  "customs_law": {
+   "label": "Douanes",
+   "keywords": [
+    "douane",
+    "douanier",
+    "tarif douanier",
+    "regime douanier"
+   ]
+  },
+  "agriculture_law": {
+   "label": "Agriculture et élevage",
+   "keywords": [
+    "agriculture",
+    "agricole",
+    "elevage",
+    "pastoral",
+    "betail",
+    "peche",
+    "rural"
+   ]
+  },
+  "water_energy": {
+   "label": "Eau et énergie",
+   "keywords": [
+    "eau potable",
+    "assainissement",
+    "hydraulique",
+    "electricite",
+    "electrique",
+    "energie",
+    "sonabel"
+   ]
+  },
+  "transport_law": {
+   "label": "Transports",
+   "keywords": [
+    "transport",
+    "aviation",
+    "ferroviaire",
+    "aerien",
+    "aeroport",
+    "navigation"
+   ]
+  },
+  "public_finance": {
+   "label": "Finances publiques",
+   "keywords": [
+    "loi de finances",
+    "finances publiques",
+    "budget",
+    "tresor",
+    "comptabilite publique",
+    "depense publique",
+    "ordonnateur"
+   ]
+  },
+  "banking_law": {
+   "label": "Banque et monnaie",
+   "keywords": [
+    "banque",
+    "bceao",
+    "monnaie",
+    "monetaire",
+    "microfinance",
+    "etablissement de credit"
+   ]
+  },
+  "insurance_law": {
+   "label": "Assurances",
+   "keywords": [
+    "assurance",
+    "assureur",
+    "cima"
+   ]
+  },
+  "justice_organization": {
+   "label": "Organisation judiciaire",
+   "keywords": [
+    "justice",
+    "tribunal",
+    "cassation",
+    "magistrature",
+    "greffe",
+    "conseil constitutionnel",
+    "judiciaire"
+   ]
+  },
+  "decentralization": {
+   "label": "Collectivités locales",
+   "keywords": [
+    "collectivite",
+    "commune",
+    "municipal",
+    "decentralisation",
+    "province",
+    "elu local"
+   ]
+  },
+  "consumer_law": {
+   "label": "Consommation et concurrence",
+   "keywords": [
+    "consommateur",
+    "consommation",
+    "concurrence",
+    "prix"
+   ]
+  },
+  "investment_law": {
+   "label": "Investissements",
+   "keywords": [
+    "investissement",
+    "investisseurs"
+   ]
+  },
+  "cooperatives": {
+   "label": "Coopératives et mutuelles",
+   "keywords": [
+    "cooperative",
+    "mutuelle",
+    "coopérative"
+   ]
+  },
+  "forestry_wildlife": {
+   "label": "Forêts et faune",
+   "keywords": [
+    "foret",
+    "forestier",
+    "faune",
+    "chasse",
+    "ressources forestieres"
+   ]
+  },
+  "culture_tourism": {
+   "label": "Culture et tourisme",
+   "keywords": [
+    "culturel",
+    "tourisme",
+    "patrimoine"
+   ]
+  },
+  "defense_security": {
+   "label": "Défense et sécurité nationale",
+   "keywords": [
+    "armee",
+    "militaire",
+    "gendarmerie",
+    "securite nationale",
+    "defense nationale"
+   ]
+  },
+  "press_media": {
+   "label": "Communication et médias",
+   "keywords": [
+    "audiovisuel",
+    "presse",
+    "medias",
+    "communication"
+   ]
+  },
+  "civil_status": {
+   "label": "État civil et nationalité",
+   "keywords": [
+    "nationalite",
+    "etat civil",
+    "naturalisation",
+    "naissance"
+   ]
+  },
+  "urbanism_housing": {
+   "label": "Urbanisme et habitat",
+   "keywords": [
+    "urbanisme",
+    "habitat",
+    "logement",
+    "construction"
+   ]
+  },
+  "intellectual_property": {
+   "label": "Propriété intellectuelle",
+   "keywords": [
+    "propriete intellectuelle",
+    "oapi",
+    "brevet",
+    "droit d auteur"
+   ]
+  },
+  "human_rights": {
+   "label": "Droits humains",
+   "keywords": [
+    "droits de l homme",
+    "droits humains",
+    "cndh",
+    "libertes publiques"
+   ]
+  },
+  "youth_sports": {
+   "label": "Jeunesse et sports",
+   "keywords": [
+    "jeunesse",
+    "sport"
+   ]
+  }
  }
 }
