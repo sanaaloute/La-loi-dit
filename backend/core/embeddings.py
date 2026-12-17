@@ -12,7 +12,7 @@ import asyncio
 import hashlib
 import logging
 import math
-from typing import Optional, Protocol
+from typing import Any, Optional, Protocol
 
 import litellm
 from backend.core.config import Settings
@@ -69,6 +69,11 @@ class LiteLLMEmbeddings:
 
     async def _embed_batch(self, texts: list[str]) -> list[list[float]]:
         model = self.settings.embedding_model
+        if model.startswith("openrouter/"):
+            # LiteLLM drops extra_body on the embeddings path, so an upstream
+            # pin would never reach OpenRouter through it. Call the
+            # OpenAI-compatible endpoint directly instead.
+            return await self._embed_openrouter_http(texts, model)
         embed_model = model
         if embed_model.startswith("openrouter/"):
             # LiteLLM's embedding() has no openrouter branch in this version
@@ -115,12 +120,6 @@ class LiteLLMEmbeddings:
             extra_headers.setdefault("Connection", "close")
         if extra_headers:
             kwargs["extra_headers"] = extra_headers
-        if model.startswith("openrouter/") and self.settings.embedding_upstream:
-            # Pin the upstream inference provider: OpenRouter load-balances
-            # the embedding model across providers whose stability differs
-            # wildly (some 502 on large batches, others 429). Pinning to a
-            # reliable upstream stops the flapping that stalls ingestion.
-            kwargs["extra_body"] = {"provider": {"only": [self.settings.embedding_upstream]}}
         # Hard per-call timeout: without it a wedged embedding server (or a
         # dead keep-alive connection) hangs the coroutine forever and freezes
         # the whole ingestion run; a bounded failure marks the document
@@ -155,9 +154,62 @@ class LiteLLMEmbeddings:
         assert last_exc is not None
         raise last_exc
 
+    async def _embed_openrouter_http(self, texts: list[str], model: str) -> list[list[float]]:
+        """OpenRouter embeddings via direct HTTP (OpenAI-compatible endpoint).
 
-class HashEmbeddings:
-    """Deterministic bag-of-hashed-token-embeddings for offline dev/tests."""
+        LiteLLM silently drops ``extra_body`` for embeddings, which makes the
+        upstream-provider pin unusable through it. This path sends the pin in
+        the request body, so OpenRouter routes to the stable upstream
+        (DeepInfra) instead of flapping between providers that 502/429.
+        """
+        import httpx
+
+        settings = self.settings
+        body: dict[str, Any] = {
+            "model": model[len("openrouter/") :],
+            "input": texts,
+            # NVIDIA embedding models reject LiteLLM's default base64 encoding.
+            "encoding_format": "float",
+        }
+        if settings.embedding_upstream:
+            body["provider"] = {"only": [settings.embedding_upstream]}
+        api_key = (
+            settings.openrouter_api_key or settings.llm_api_key or settings.afrikia_api_key or ""
+        )
+        safe_app_name = settings.app_name.encode("ascii", "ignore").decode("ascii")
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "HTTP-Referer": safe_app_name,
+            "X-Title": safe_app_name,
+        }
+        if settings.embedding_connection_close:
+            headers["Connection"] = "close"
+        api_base = (settings.embedding_api_base or "https://openrouter.ai/api/v1").rstrip("/")
+        hard_timeout = float(settings.llm_timeout_seconds) * 2
+        last_exc: Optional[Exception] = None
+        for attempt in range(4):
+            try:
+                async with httpx.AsyncClient(timeout=float(settings.llm_timeout_seconds)) as client:
+                    resp = await asyncio.wait_for(
+                        client.post(f"{api_base}/embeddings", json=body, headers=headers),
+                        timeout=hard_timeout,
+                    )
+                if resp.status_code == 429 or resp.status_code >= 500:
+                    raise RuntimeError(
+                        f"embedding upstream HTTP {resp.status_code}: {resp.text[:200]}"
+                    )
+                resp.raise_for_status()
+                data = resp.json()
+                return [list(item["embedding"]) for item in data["data"]]
+            except (httpx.HTTPError, asyncio.TimeoutError, RuntimeError) as exc:
+                last_exc = exc
+                if attempt < 3:
+                    await asyncio.sleep(3.0 * (attempt + 1))
+        assert last_exc is not None
+        raise last_exc
+
+
+class HashEmbeddings:    """Deterministic bag-of-hashed-token-embeddings for offline dev/tests."""
 
     def __init__(self, dimension: int = 384):
         self.dimension = dimension

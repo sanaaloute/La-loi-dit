@@ -122,21 +122,29 @@ async def test_wedged_embedding_call_is_bounded(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_openrouter_upstream_pin(monkeypatch):
-    # LEGAL_AI_EMBEDDING_UPSTREAM pins the OpenRouter upstream provider via
-    # extra_body; unset means no routing constraint.
-    import litellm as _lt
+    # LEGAL_AI_EMBEDDING_UPSTREAM pins the OpenRouter upstream provider in the
+    # direct-HTTP request body (litellm drops extra_body for embeddings, so
+    # OpenRouter models bypass litellm entirely).
+    import httpx
 
     captured: dict = {}
 
-    async def _ok(**kwargs):
-        captured.update(kwargs)
+    class _Resp:
+        status_code = 200
+        text = "{}"
 
-        class _R:
-            data = [{"embedding": [0.1]}]
+        def json(self):
+            return {"data": [{"embedding": [0.1]}]}
 
-        return _R()
+        def raise_for_status(self):
+            return None
 
-    monkeypatch.setattr(_lt, "aembedding", _ok)
+    async def fake_post(self, url, json=None, headers=None, **kwargs):
+        captured["url"] = url
+        captured["json"] = json
+        return _Resp()
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
     base = dict(
         embedding_dimension=8,
         embedding_model="openrouter/qwen/qwen3-embedding-8b",
@@ -144,9 +152,11 @@ async def test_openrouter_upstream_pin(monkeypatch):
     )
     pinned = LiteLLMEmbeddings(Settings(embedding_upstream="deepinfra", **base))
     await pinned._embed_batch(["hello"])
-    assert captured["extra_body"] == {"provider": {"only": ["deepinfra"]}}
+    assert captured["url"] == "https://openrouter.ai/api/v1/embeddings"
+    assert captured["json"]["provider"] == {"only": ["deepinfra"]}
+    assert captured["json"]["model"] == "qwen/qwen3-embedding-8b"
 
     captured.clear()
     unpinned = LiteLLMEmbeddings(Settings(**base))
     await unpinned._embed_batch(["hello"])
-    assert "extra_body" not in captured
+    assert "provider" not in captured["json"]
