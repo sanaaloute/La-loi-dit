@@ -45,7 +45,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = REPO_ROOT / "data" / "legal_docs" / "arcep"
 STATE_PATH = REPO_ROOT / "data" / "crawl_arcep_state.json"
 PACKAGE_RE = re.compile(r"href=[\"']((?:https://www\.arcep\.bf)?/download/[^\"'#?]+)[\"']", re.I)
-DOWNLOAD_RE = re.compile(r"href=[\"']([^\"']*wpdmdl=\d+&refresh=[a-f0-9]+)[\"']", re.I)
+DOWNLOAD_RE = re.compile(r"(https://www\.arcep\.bf/download/[^\"'\s<>]*wpdmdl=\d+&refresh=[a-f0-9]+)", re.I)
 
 
 def fetch(url: str, timeout: int = 45) -> bytes:
