@@ -48,7 +48,7 @@ class LiteLLMEmbeddings:
         # batch of 1400-char children overflows the model's 8192-token ctx.
         batch_size = max(1, self.settings.embedding_batch_size)
         max_chars = max(500, self.settings.embedding_batch_max_chars)
-        vectors: list[list[float]] = []
+        batches: list[list[str]] = []
         batch: list[str] = []
         batch_chars = 0
         for text in texts:
@@ -59,13 +59,23 @@ class LiteLLMEmbeddings:
                 logger.warning("truncating oversized embed input: %d -> %d chars", len(text), max_chars)
                 text = text[:max_chars]
             if batch and (len(batch) >= batch_size or batch_chars + len(text) > max_chars):
-                vectors.extend(await self._embed_batch(batch))
+                batches.append(batch)
                 batch, batch_chars = [], 0
             batch.append(text)
             batch_chars += len(text)
         if batch:
-            vectors.extend(await self._embed_batch(batch))
-        return vectors
+            batches.append(batch)
+        # Concurrent batches: a 32-text call takes ~30-40s on the upstream, so
+        # sequential batches made a big document take ~40 minutes. A small
+        # semaphore cuts that to minutes without tripping rate limits.
+        sem = asyncio.Semaphore(max(1, self.settings.embedding_concurrency))
+
+        async def _one(batch: list[str]) -> list[list[float]]:
+            async with sem:
+                return await self._embed_batch(batch)
+
+        results = await asyncio.gather(*[_one(b) for b in batches])
+        return [vector for batch_vectors in results for vector in batch_vectors]
 
     async def _embed_batch(self, texts: list[str]) -> list[list[float]]:
         model = self.settings.embedding_model

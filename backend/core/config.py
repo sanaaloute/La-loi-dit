@@ -258,6 +258,9 @@ class Settings(BaseSettings):
     milvus_connect_attempts: int = 3  # Milvus connection attempts before in-memory fallback
     milvus_connect_backoff_seconds: float = 1.0  # backoff sleep multiplier (x attempt number)
     embedding_batch_size: int = 200  # texts per embedding API call (NVIDIA via OpenRouter caps at 256)
+    # Concurrent embedding calls per document: sequential batches made a big
+    # document take ~40 min on a ~37s-per-call upstream; 4 keeps it in minutes.
+    embedding_concurrency: int = 4
     # Char budget per embedding API call: dense French OCR and digit soup run
     # above 1 token/char, so a pure count-based batch can overflow the model's
     # 8192-token context. (4000 + one 1400-char child) × ~1.3 stays below it.
