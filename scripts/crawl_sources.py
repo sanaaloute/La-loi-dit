@@ -30,6 +30,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import quote, urlsplit, urlunsplit
 
 SITES = {
     "arcep": {
@@ -62,6 +63,9 @@ PDF_RE = re.compile(r"(?:href|src)=[\"']([^\"']+\.pdf(?:#[^\"']*)?)[\"']", re.I)
 
 
 def fetch(url: str, timeout: int = 45) -> bytes:
+    # Slugs carry French accents; HTTP requires an ASCII request target.
+    parts = urlsplit(url)
+    url = urlunsplit((parts.scheme, parts.netloc, quote(parts.path, safe="/%"), parts.query, parts.fragment))
     req = urllib.request.Request(url, headers=UA)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()
