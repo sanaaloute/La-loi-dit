@@ -118,3 +118,35 @@ async def test_wedged_embedding_call_is_bounded(monkeypatch):
     emb = LiteLLMEmbeddings(settings)
     with pytest.raises(_a.TimeoutError):
         await emb._embed_batch(["hello"])
+
+
+@pytest.mark.asyncio
+async def test_openrouter_upstream_pin(monkeypatch):
+    # LEGAL_AI_EMBEDDING_UPSTREAM pins the OpenRouter upstream provider via
+    # extra_body; unset means no routing constraint.
+    import litellm as _lt
+
+    captured: dict = {}
+
+    async def _ok(**kwargs):
+        captured.update(kwargs)
+
+        class _R:
+            data = [{"embedding": [0.1]}]
+
+        return _R()
+
+    monkeypatch.setattr(_lt, "aembedding", _ok)
+    base = dict(
+        embedding_dimension=8,
+        embedding_model="openrouter/qwen/qwen3-embedding-8b",
+        openrouter_api_key="sk-or-test",
+    )
+    pinned = LiteLLMEmbeddings(Settings(embedding_upstream="deepinfra", **base))
+    await pinned._embed_batch(["hello"])
+    assert captured["extra_body"] == {"provider": {"only": ["deepinfra"]}}
+
+    captured.clear()
+    unpinned = LiteLLMEmbeddings(Settings(**base))
+    await unpinned._embed_batch(["hello"])
+    assert "extra_body" not in captured

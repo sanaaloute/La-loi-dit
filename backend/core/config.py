@@ -108,6 +108,11 @@ class Settings(BaseSettings):
     # die silently at the tunnel; reusing it stalls the call until the (long)
     # timeout. True sends Connection: close — one fresh connection per batch.
     embedding_connection_close: bool = False
+    # Optional upstream-provider pin for OpenRouter embedding calls, e.g.
+    # "deepinfra". OpenRouter load-balances the embedding model across
+    # upstreams with very different stability (some 502 on large batches,
+    # others 429); pinning to a reliable one stops the flapping.
+    embedding_upstream: str = ""
 
     # --- Milvus ---
     milvus_host: str = "localhost"

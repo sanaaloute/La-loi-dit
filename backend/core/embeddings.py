@@ -115,6 +115,12 @@ class LiteLLMEmbeddings:
             extra_headers.setdefault("Connection", "close")
         if extra_headers:
             kwargs["extra_headers"] = extra_headers
+        if model.startswith("openrouter/") and self.settings.embedding_upstream:
+            # Pin the upstream inference provider: OpenRouter load-balances
+            # the embedding model across providers whose stability differs
+            # wildly (some 502 on large batches, others 429). Pinning to a
+            # reliable upstream stops the flapping that stalls ingestion.
+            kwargs["extra_body"] = {"provider": {"only": [self.settings.embedding_upstream]}}
         # Hard per-call timeout: without it a wedged embedding server (or a
         # dead keep-alive connection) hangs the coroutine forever and freezes
         # the whole ingestion run; a bounded failure marks the document
@@ -138,14 +144,14 @@ class LiteLLMEmbeddings:
             asyncio.TimeoutError,
         )
         last_exc: Optional[Exception] = None
-        for attempt in range(3):
+        for attempt in range(4):
             try:
                 resp = await asyncio.wait_for(litellm.aembedding(**kwargs), timeout=hard_timeout)
                 return [list(item["embedding"]) for item in resp.data]
             except transient as exc:
                 last_exc = exc
-                if attempt < 2:
-                    await asyncio.sleep(2.0 * (attempt + 1))
+                if attempt < 3:
+                    await asyncio.sleep(3.0 * (attempt + 1))
         assert last_exc is not None
         raise last_exc
 
