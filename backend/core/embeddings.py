@@ -209,7 +209,8 @@ class LiteLLMEmbeddings:
         raise last_exc
 
 
-class HashEmbeddings:    """Deterministic bag-of-hashed-token-embeddings for offline dev/tests."""
+class HashEmbeddings:
+    """Deterministic bag-of-hashed-token-embeddings for offline dev/tests."""
 
     def __init__(self, dimension: int = 384):
         self.dimension = dimension
