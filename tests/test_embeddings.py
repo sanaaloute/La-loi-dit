@@ -149,6 +149,7 @@ async def test_openrouter_upstream_pin(monkeypatch):
         embedding_dimension=8,
         embedding_model="openrouter/qwen/qwen3-embedding-8b",
         openrouter_api_key="sk-or-test",
+        embedding_api_base="",  # force the OpenRouter default, not the dev .env override
     )
     pinned = LiteLLMEmbeddings(Settings(embedding_upstream="deepinfra", **base))
     await pinned._embed_batch(["hello"])
