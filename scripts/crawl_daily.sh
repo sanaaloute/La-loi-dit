@@ -19,6 +19,9 @@ python3 scripts/crawl_sources.py || echo "WARNING: crawl_sources failed"
 echo "-- assemblee incremental crawler --"
 python3 scripts/crawl_assemblee.py --pages 2 || echo "WARNING: crawl_assemblee failed"
 
+echo "-- life-event procedures (service-public.gov.bf) --"
+python3 scripts/crawl_procedures.py || echo "WARNING: crawl_procedures failed"
+
 # Ingestion env: reuse the ingestion container's environment (never printed).
 docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' yawoto-ingest-solo > /tmp/crawl_ingest_env.txt
 chmod 600 /tmp/crawl_ingest_env.txt
