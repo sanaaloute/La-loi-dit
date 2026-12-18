@@ -294,6 +294,18 @@ export default function ExplorerPage() {
     };
   }, [token]);
 
+  // Refresh the sources list every minute so the document count follows
+  // ingestion progress instead of staying frozen at the initial page load.
+  useEffect(() => {
+    if (!token) return;
+    const timer = window.setInterval(() => {
+      listSources(token)
+        .then((items) => setSources(items))
+        .catch(() => {});
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [token]);
+
   // Debounced corpus search; an empty query restores the document grid.
   useEffect(() => {
     const q = search.trim();
