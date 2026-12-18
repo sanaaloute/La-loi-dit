@@ -52,6 +52,10 @@ class LiteLLMEmbeddings:
         batch: list[str] = []
         batch_chars = 0
         for text in texts:
+            if not text or not text.strip():
+                # Never sent to the provider (it would reject the whole batch
+                # with HTTP 400); the empty slot is zero-filled on output.
+                continue
             if len(text) > max_chars:
                 # A single text over the budget would go solo and overflow the
                 # model's context window (seen: 12.7k tokens vs 8192), failing
@@ -75,7 +79,18 @@ class LiteLLMEmbeddings:
                 return await self._embed_batch(batch)
 
         results = await asyncio.gather(*[_one(b) for b in batches])
-        return [vector for batch_vectors in results for vector in batch_vectors]
+        flat = [vector for batch_vectors in results for vector in batch_vectors]
+        # Providers reject empty input strings with HTTP 400 ("Too small:
+        # expected string to have >=1 characters"), which used to fail the
+        # whole batch — including every rerank pass that hit an empty chunk.
+        # Embed only non-empty texts and zero-fill the empty slots so one
+        # empty input never poisons the batch.
+        zero = [0.0] * self.settings.embedding_dimension
+        flat_iter = iter(flat)
+        return [
+            next(flat_iter) if text and text.strip() else list(zero)
+            for text in texts
+        ]
 
     async def _embed_batch(self, texts: list[str]) -> list[list[float]]:
         model = self.settings.embedding_model

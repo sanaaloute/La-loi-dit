@@ -161,3 +161,18 @@ async def test_openrouter_upstream_pin(monkeypatch):
     unpinned = LiteLLMEmbeddings(Settings(**base))
     await unpinned._embed_batch(["hello"])
     assert "provider" not in captured["json"]
+
+
+@pytest.mark.asyncio
+async def test_empty_inputs_are_zero_filled_not_sent():
+    # An empty chunk text must not be sent to the provider (HTTP 400
+    # "Too small: expected string to have >=1 characters"); it gets a zero
+    # vector while real texts are embedded normally.
+    emb = _RecordingEmbeddings(_settings())
+    vectors = await emb.embed(["real text", "", "   ", "more text"])
+    assert len(vectors) == 4
+    assert vectors[1] == [0.0] * 8
+    assert vectors[2] == [0.0] * 8
+    assert vectors[0] != [0.0] * 8 and vectors[3] != [0.0] * 8
+    sent = [t for batch in emb.batches for t in batch]
+    assert all(t.strip() for t in sent)
