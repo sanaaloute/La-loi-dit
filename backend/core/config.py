@@ -244,7 +244,7 @@ class Settings(BaseSettings):
     # expensive per-branch stage on a local GPU); the tail keeps its
     # heuristic score. 0 disables the rescore without touching
     # rerank_llm_enabled semantics.
-    rerank_llm_top_k: int = 8  # candidates shown to the LLM rescore (4 starved the answer of the specific provision)
+    rerank_llm_top_k: int = 4  # candidates shown to the LLM rescore (8 diluted the specific provision with off-topic chunks: pass rate dropped 5% -> 2%)
     rerank_llm_timeout_seconds: float = 6.0
     rerank_llm_blend_weight: float = 0.5  # weight of the LLM rescore in the final rerank blend
     reranker_max_retries: int = 1  # extra attempts after the first API rerank failure
