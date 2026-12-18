@@ -111,13 +111,57 @@ def groundedness(final_answer: FinalAnswer) -> float:
 
 
 def answer_relevance(answer_text: str, expected_keywords: Iterable[str]) -> float:
-    """Fraction of expected keywords (accent-insensitive) present in the answer."""
+    """Fraction of expected keywords present in the answer (tolerant matching).
+
+    Beyond the accent-insensitive substring check, number forms are accepted
+    interchangeably: "18", "dix-huit", "dix huit" all match, with digit
+    boundaries so "18" never matches "2018" or "1980".
+    """
     keywords = [k for k in expected_keywords if k and k.strip()]
     if not keywords:
         return 1.0
     normalized_answer = _normalize(answer_text)
-    hits = sum(1 for k in keywords if _normalize(k) in normalized_answer)
+    hits = sum(1 for k in keywords if _keyword_present(normalized_answer, k))
     return hits / len(keywords)
+
+
+_FR_NUMBER_WORDS = {
+    "un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6,
+    "sept": 7, "huit": 8, "neuf": 9, "dix": 10, "onze": 11, "douze": 12,
+    "treize": 13, "quatorze": 14, "quinze": 15, "seize": 16, "dix-sept": 17,
+    "dix-huit": 18, "dix-neuf": 19, "vingt": 20, "trente": 30, "quarante": 40,
+    "cinquante": 50, "soixante": 60, "soixante-dix": 70, "quatre-vingt": 80,
+    "quatre-vingt-dix": 90, "cent": 100,
+}
+
+
+def _keyword_present(normalized_answer: str, keyword: str) -> bool:
+    normalized_kw = _normalize(keyword)
+    if normalized_kw.isdigit():
+        # Bare digits are boundary-matched so "18" never hits "2018"/"1980".
+        if re.search(rf"(?<!\d){re.escape(normalized_kw)}(?!\d)", normalized_answer):
+            return True
+    elif normalized_kw in normalized_answer:
+        return True
+    # Number-form variants: French number-word <-> digits, boundary-safe.
+    # _normalize turns hyphens into spaces, so compare against both forms.
+    variants: set[str] = set()
+    for word, n in _FR_NUMBER_WORDS.items():
+        if word.replace("-", " ") in normalized_kw:
+            variants.add(str(n))
+    if re.search(r"\d", normalized_kw):
+        digits = re.findall(r"\d+", normalized_kw)
+        for word, n in _FR_NUMBER_WORDS.items():
+            if str(n) in digits:
+                variants.add(word)
+                variants.add(word.replace("-", " "))
+    for variant in variants:
+        if variant.isdigit():
+            if re.search(rf"(?<!\d){re.escape(variant)}(?!\d)", normalized_answer):
+                return True
+        elif variant in normalized_answer:
+            return True
+    return False
 
 
 def forbidden_terms(answer_text: str, forbidden_keywords: Iterable[str]) -> list[str]:

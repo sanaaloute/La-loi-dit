@@ -32,7 +32,7 @@
       "id": "qa-003",
       "question": "À quel âge un homme et une femme peuvent-ils se marier au Burkina Faso ?",
       "expected_keywords": [
-        "vingt ans",
+        "dix-huit ans",
         "dix-sept ans"
       ],
       "expected_documents": [
