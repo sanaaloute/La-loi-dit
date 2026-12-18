@@ -37,9 +37,15 @@ _DISCLAIMER_MARKERS = (
 
 
 def _normalize(text: str) -> str:
-    """Lowercase, strip accents and collapse whitespace for robust matching."""
+    """Lowercase, strip accents and collapse whitespace for robust matching.
+
+    Hyphens and underscores are treated as spaces so clean titles
+    ("Code du travail du Burkina Faso") match crawler filenames
+    ("burkina-faso_code_travail_028-2008-an_code-du-travail.pdf").
+    """
     text = unicodedata.normalize("NFD", text.lower())
     text = "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
+    text = text.replace("-", " ").replace("_", " ")
     return " ".join(text.split())
 
 
@@ -51,7 +57,20 @@ def _statements(answer_text: str) -> list[str]:
 
 def _doc_matches(document_name: str, expected: str) -> bool:
     a, b = _normalize(document_name), _normalize(expected)
-    return bool(a and b) and (a in b or b in a)
+    if not (a and b):
+        return False
+    if a in b or b in a:
+        return True
+    # Distinctive-content-word fallback: clean titles carry qualifiers and
+    # word orders that crawler filenames don't share ("Code général des
+    # impôts du Burkina Faso" vs "..._code-general-des-impots.pdf"), so
+    # require every meaningful expected word to appear in the document name.
+    stop = {
+        "code", "du", "de", "des", "et", "le", "la", "les", "au", "aux",
+        "burkina", "faso", "loi", "droit", "n", "numero", "annee", "an",
+    }
+    expected_words = {w for w in b.split() if w not in stop and len(w) > 2}
+    return bool(expected_words) and expected_words.issubset(set(a.split()))
 
 
 # ---------------------------------------------------------------------------
