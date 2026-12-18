@@ -1,108 +1,172 @@
 {
   "disclaimer": "These are illustrative sample cases for pipeline testing only. The questions and expected answers are NOT verified legal advice and must not be used as such. Seed evidence is synthetic.",
-  "coverage_note": "Illustrative set of 25 cases covering 10 legal domains (at least 2 cases each, including the spec §38 dismissal-rights regression case). Growing the golden set to 100+ cases with real verified texts is planned future work.",
+  "coverage_note": "57 cases covering statutory domains, new institutions (ARCEP, ANAC, CNDH) and administrative procedures. Negative/abstention cases are handled by scripts/run_regression_live.py.",
   "cases": [
     {
       "id": "qa-001",
       "question": "Quel est le préavis de licenciement pour un employé mensualisé au Burkina Faso ?",
-      "expected_keywords": ["préavis", "un mois"],
-      "expected_documents": ["Code du travail du Burkina Faso"],
+      "expected_keywords": [
+        "préavis",
+        "un mois"
+      ],
+      "expected_documents": [
+        "Code du travail du Burkina Faso"
+      ],
       "domain": "labor_code",
       "difficulty": "easy"
     },
     {
       "id": "qa-002",
       "question": "Quel est le taux de TVA applicable au Burkina Faso ?",
-      "expected_keywords": ["18", "valeur ajoutée"],
-      "expected_documents": ["Code général des impôts du Burkina Faso"],
+      "expected_keywords": [
+        "18",
+        "valeur ajoutée"
+      ],
+      "expected_documents": [
+        "Code général des impôts du Burkina Faso"
+      ],
       "domain": "tax_law",
       "difficulty": "easy"
     },
     {
       "id": "qa-003",
       "question": "À quel âge un homme et une femme peuvent-ils se marier au Burkina Faso ?",
-      "expected_keywords": ["vingt ans", "dix-sept ans"],
-      "expected_documents": ["Code des personnes et de la famille du Burkina Faso"],
+      "expected_keywords": [
+        "vingt ans",
+        "dix-sept ans"
+      ],
+      "expected_documents": [
+        "Code des personnes et de la famille du Burkina Faso"
+      ],
       "domain": "family_code",
       "difficulty": "medium"
     },
     {
       "id": "qa-004",
       "question": "Quelle peine encourt une personne reconnue coupable de vol ?",
-      "expected_keywords": ["emprisonnement", "amende"],
-      "expected_documents": ["Code pénal du Burkina Faso"],
+      "expected_keywords": [
+        "emprisonnement",
+        "amende"
+      ],
+      "expected_documents": [
+        "Code pénal du Burkina Faso"
+      ],
       "domain": "criminal_law",
       "difficulty": "easy"
     },
     {
       "id": "qa-005",
       "question": "Comment est fixé le capital social d'une SARL en droit OHADA ?",
-      "expected_keywords": ["librement", "associés"],
-      "expected_documents": ["Acte uniforme OHADA relatif au droit des sociétés commerciales et du GIE (AUSCGIE)"],
+      "expected_keywords": [
+        "librement",
+        "associés"
+      ],
+      "expected_documents": [
+        "Acte uniforme OHADA relatif au droit des sociétés commerciales et du GIE (AUSCGIE)"
+      ],
       "domain": "ohada_law",
       "difficulty": "medium"
     },
     {
       "id": "qa-006",
       "question": "Le Burkina Faso est-il un État laïque ?",
-      "expected_keywords": ["laïque", "République"],
-      "expected_documents": ["Constitution du Burkina Faso"],
+      "expected_keywords": [
+        "laïque",
+        "République"
+      ],
+      "expected_documents": [
+        "Constitution du Burkina Faso"
+      ],
       "domain": "constitution",
       "difficulty": "easy"
     },
     {
       "id": "qa-007",
       "question": "Quels droits fondamentaux la Constitution garantit-elle à tous les Burkinabè ?",
-      "expected_keywords": ["égaux", "droits", "discrimination"],
-      "expected_documents": ["Constitution du Burkina Faso"],
+      "expected_keywords": [
+        "égaux",
+        "droits",
+        "discrimination"
+      ],
+      "expected_documents": [
+        "Constitution du Burkina Faso"
+      ],
       "domain": "constitution",
       "difficulty": "medium"
     },
     {
       "id": "qa-008",
       "question": "Comment est calculée l'indemnité de licenciement au Burkina Faso ?",
-      "expected_keywords": ["salaire", "année de présence"],
-      "expected_documents": ["Code du travail du Burkina Faso"],
+      "expected_keywords": [
+        "salaire",
+        "année de présence"
+      ],
+      "expected_documents": [
+        "Code du travail du Burkina Faso"
+      ],
       "domain": "labor_code",
       "difficulty": "medium"
     },
     {
       "id": "qa-009",
       "question": "Quelle est la durée maximale d'un contrat de travail à durée déterminée au Burkina Faso ?",
-      "expected_keywords": ["trois ans"],
-      "expected_documents": ["Code du travail du Burkina Faso"],
+      "expected_keywords": [
+        "trois ans"
+      ],
+      "expected_documents": [
+        "Code du travail du Burkina Faso"
+      ],
       "domain": "labor_code",
       "difficulty": "hard"
     },
     {
       "id": "qa-010",
       "question": "Quelles peines sont prévues par le Code pénal pour l'escroquerie ?",
-      "expected_keywords": ["escroquerie", "emprisonnement"],
-      "expected_documents": ["Code pénal du Burkina Faso"],
+      "expected_keywords": [
+        "escroquerie",
+        "emprisonnement"
+      ],
+      "expected_documents": [
+        "Code pénal du Burkina Faso"
+      ],
       "domain": "criminal_law",
       "difficulty": "medium"
     },
     {
       "id": "qa-011",
       "question": "Quels sont les motifs de divorce reconnus par le Code des personnes et de la famille ?",
-      "expected_keywords": ["rupture", "vie commune"],
-      "expected_documents": ["Code des personnes et de la famille du Burkina Faso"],
+      "expected_keywords": [
+        "rupture",
+        "vie commune"
+      ],
+      "expected_documents": [
+        "Code des personnes et de la famille du Burkina Faso"
+      ],
       "domain": "family_code",
       "difficulty": "hard"
     },
     {
       "id": "qa-012",
       "question": "Quel est le taux de l'impôt sur les sociétés au Burkina Faso ?",
-      "expected_keywords": ["27,5"],
-      "expected_documents": ["Code général des impôts du Burkina Faso"],
+      "expected_keywords": [
+        "27,5"
+      ],
+      "expected_documents": [
+        "Code général des impôts du Burkina Faso"
+      ],
       "domain": "tax_law",
       "difficulty": "medium"
     },
     {
       "id": "qa-013",
       "question": "Quelle autorité peut être saisie d'un litige relatif au préavis et que prévoit le décret de 2023 ?",
-      "expected_keywords": ["inspection", "conciliation"],
-      "expected_documents": ["Décret n° 2023-0456 portant modalités d'application du Code du travail"],
+      "expected_keywords": [
+        "inspection",
+        "conciliation"
+      ],
+      "expected_documents": [
+        "Décret n° 2023-0456 portant modalités d'application du Code du travail"
+      ],
       "domain": "labor_code",
       "difficulty": "hard",
       "scenario_date": "2024-01-15"
@@ -110,15 +174,22 @@
     {
       "id": "qa-014",
       "question": "Une SARL peut-elle être constituée par une seule personne en droit OHADA ?",
-      "expected_keywords": ["seule personne", "unipersonnelle"],
-      "expected_documents": ["Acte uniforme OHADA relatif au droit des sociétés commerciales et du GIE (AUSCGIE)"],
+      "expected_keywords": [
+        "seule personne",
+        "unipersonnelle"
+      ],
+      "expected_documents": [
+        "Acte uniforme OHADA relatif au droit des sociétés commerciales et du GIE (AUSCGIE)"
+      ],
       "domain": "ohada_law",
       "difficulty": "medium"
     },
     {
       "id": "qa-015",
       "question": "Quel est le barème de la redevance sur les engins spatiaux au Burkina Faso ?",
-      "expected_keywords": ["insuffisantes"],
+      "expected_keywords": [
+        "insuffisantes"
+      ],
       "expected_documents": [],
       "domain": "tax_law",
       "difficulty": "hard"
@@ -126,17 +197,72 @@
     {
       "id": "qa-016",
       "question": "Quels sont les droits d'un salarié licencié au Burkina Faso ?",
-      "expected_keywords": ["préavis", "indemnité", "licenciement"],
-      "expected_documents": ["Code du travail du Burkina Faso"],
-      "expected_articles": ["90", "95", "96", "97", "98", "100"],
+      "expected_keywords": [
+        "préavis",
+        "indemnité",
+        "licenciement"
+      ],
+      "expected_documents": [
+        "Code du travail du Burkina Faso"
+      ],
+      "expected_articles": [
+        "90",
+        "95",
+        "96",
+        "97",
+        "98",
+        "100"
+      ],
       "expected_issues": [
-        {"category": "dismissal_grounds", "keywords": ["motif réel et sérieux", "faute"]},
-        {"category": "notice", "keywords": ["préavis", "délai de prévenance"]},
-        {"category": "compensation", "keywords": ["indemnité de licenciement", "indemnité"]},
-        {"category": "accrued_rights", "keywords": ["droits acquis", "congés payés"]},
-        {"category": "unfair_dismissal", "keywords": ["licenciement abusif", "dommages et intérêts"]},
-        {"category": "legal_remedies", "keywords": ["conciliation", "recours"]},
-        {"category": "jurisdiction", "keywords": ["tribunal du travail", "juridiction compétente"]}
+        {
+          "category": "dismissal_grounds",
+          "keywords": [
+            "motif réel et sérieux",
+            "faute"
+          ]
+        },
+        {
+          "category": "notice",
+          "keywords": [
+            "préavis",
+            "délai de prévenance"
+          ]
+        },
+        {
+          "category": "compensation",
+          "keywords": [
+            "indemnité de licenciement",
+            "indemnité"
+          ]
+        },
+        {
+          "category": "accrued_rights",
+          "keywords": [
+            "droits acquis",
+            "congés payés"
+          ]
+        },
+        {
+          "category": "unfair_dismissal",
+          "keywords": [
+            "licenciement abusif",
+            "dommages et intérêts"
+          ]
+        },
+        {
+          "category": "legal_remedies",
+          "keywords": [
+            "conciliation",
+            "recours"
+          ]
+        },
+        {
+          "category": "jurisdiction",
+          "keywords": [
+            "tribunal du travail",
+            "juridiction compétente"
+          ]
+        }
       ],
       "domain": "labor_code",
       "difficulty": "hard",
@@ -146,8 +272,13 @@
     {
       "id": "qa-017",
       "question": "Quand la responsabilité civile est-elle engagée au Burkina Faso ?",
-      "expected_keywords": ["faute", "dommage"],
-      "expected_documents": ["Code civil du Burkina Faso"],
+      "expected_keywords": [
+        "faute",
+        "dommage"
+      ],
+      "expected_documents": [
+        "Code civil du Burkina Faso"
+      ],
       "domain": "civil_law",
       "difficulty": "medium",
       "language": "fr"
@@ -155,8 +286,13 @@
     {
       "id": "qa-018",
       "question": "Quel est le délai de prescription des actions civiles au Burkina Faso ?",
-      "expected_keywords": ["trente ans", "prescription"],
-      "expected_documents": ["Code civil du Burkina Faso"],
+      "expected_keywords": [
+        "trente ans",
+        "prescription"
+      ],
+      "expected_documents": [
+        "Code civil du Burkina Faso"
+      ],
       "domain": "civil_law",
       "difficulty": "hard",
       "language": "fr"
@@ -164,8 +300,13 @@
     {
       "id": "qa-019",
       "question": "Un commerçant doit-il s'immatriculer au RCCM en droit OHADA ?",
-      "expected_keywords": ["immatriculer", "RCCM"],
-      "expected_documents": ["Acte uniforme OHADA portant droit commercial général (AUDCG)"],
+      "expected_keywords": [
+        "immatriculer",
+        "RCCM"
+      ],
+      "expected_documents": [
+        "Acte uniforme OHADA portant droit commercial général (AUDCG)"
+      ],
       "domain": "commercial_law",
       "difficulty": "easy",
       "language": "fr"
@@ -173,8 +314,13 @@
     {
       "id": "qa-020",
       "question": "Que comprend le fonds de commerce selon l'Acte uniforme OHADA ?",
-      "expected_keywords": ["clientèle", "enseigne"],
-      "expected_documents": ["Acte uniforme OHADA portant droit commercial général (AUDCG)"],
+      "expected_keywords": [
+        "clientèle",
+        "enseigne"
+      ],
+      "expected_documents": [
+        "Acte uniforme OHADA portant droit commercial général (AUDCG)"
+      ],
       "domain": "commercial_law",
       "difficulty": "medium",
       "language": "fr"
@@ -182,8 +328,13 @@
     {
       "id": "qa-021",
       "question": "Quel est le délai du recours pour excès de pouvoir contre un acte administratif au Burkina Faso ?",
-      "expected_keywords": ["deux mois", "excès de pouvoir"],
-      "expected_documents": ["Code du contentieux administratif du Burkina Faso"],
+      "expected_keywords": [
+        "deux mois",
+        "excès de pouvoir"
+      ],
+      "expected_documents": [
+        "Code du contentieux administratif du Burkina Faso"
+      ],
       "domain": "administrative_law",
       "difficulty": "hard",
       "language": "fr"
@@ -191,8 +342,13 @@
     {
       "id": "qa-022",
       "question": "Quelle juridiction connaît des litiges entre un administré et l'État au Burkina Faso ?",
-      "expected_keywords": ["administratives", "État"],
-      "expected_documents": ["Code du contentieux administratif du Burkina Faso"],
+      "expected_keywords": [
+        "administratives",
+        "État"
+      ],
+      "expected_documents": [
+        "Code du contentieux administratif du Burkina Faso"
+      ],
       "domain": "administrative_law",
       "difficulty": "medium",
       "language": "fr"
@@ -200,8 +356,13 @@
     {
       "id": "qa-023",
       "question": "Comment les terres rurales sont-elles attribuées aux exploitants au Burkina Faso ?",
-      "expected_keywords": ["commissions villageoises", "attribuent"],
-      "expected_documents": ["Loi n° 034-2009 portant régime foncier rural du Burkina Faso"],
+      "expected_keywords": [
+        "commissions villageoises",
+        "attribuent"
+      ],
+      "expected_documents": [
+        "Loi n° 034-2009 portant régime foncier rural du Burkina Faso"
+      ],
       "domain": "land_law",
       "difficulty": "medium",
       "language": "fr"
@@ -209,8 +370,12 @@
     {
       "id": "qa-024",
       "question": "Quel titre atteste la propriété d'une terre au Burkina Faso ?",
-      "expected_keywords": ["titre foncier"],
-      "expected_documents": ["Loi n° 034-2009 portant régime foncier rural du Burkina Faso"],
+      "expected_keywords": [
+        "titre foncier"
+      ],
+      "expected_documents": [
+        "Loi n° 034-2009 portant régime foncier rural du Burkina Faso"
+      ],
       "domain": "land_law",
       "difficulty": "easy",
       "language": "fr"
@@ -218,8 +383,12 @@
     {
       "id": "qa-025",
       "question": "Combien d'associés une SARL peut-elle compter au maximum en droit OHADA ?",
-      "expected_keywords": ["cinquante"],
-      "expected_documents": ["Acte uniforme OHADA relatif au droit des sociétés commerciales et du GIE (AUSCGIE)"],
+      "expected_keywords": [
+        "cinquante"
+      ],
+      "expected_documents": [
+        "Acte uniforme OHADA relatif au droit des sociétés commerciales et du GIE (AUSCGIE)"
+      ],
       "domain": "ohada_law",
       "difficulty": "easy",
       "language": "fr"
@@ -227,21 +396,494 @@
     {
       "id": "qa-026",
       "question": "Quels sont les motifs d'une demande de divorce ? Est-il possible de divorcer si l'un des époux refuse de signer les papiers du divorce ?",
-      "expected_keywords": ["divorce", "consentement mutuel", "contentieux", "adultère", "séparation de fait"],
-      "expected_documents": ["Code des personnes et de la famille du Burkina Faso (Loi n°012-2025/ALT)"],
-      "expected_articles": ["242-1", "242-13"],
-      "forbidden_keywords": ["223-12", "première année du mariage", "première année de mariage"],
+      "expected_keywords": [
+        "divorce",
+        "consentement mutuel",
+        "contentieux",
+        "adultère",
+        "séparation de fait"
+      ],
+      "expected_documents": [
+        "Code des personnes et de la famille du Burkina Faso (Loi n°012-2025/ALT)"
+      ],
+      "expected_articles": [
+        "242-1",
+        "242-13"
+      ],
+      "forbidden_keywords": [
+        "223-12",
+        "première année du mariage",
+        "première année de mariage"
+      ],
       "expected_issues": [
-        {"category": "divorce_grounds", "keywords": ["adultère", "sévices", "séparation de fait", "stérilité", "absence"]},
-        {"category": "mutual_consent", "keywords": ["consentement mutuel", "demande conjointe"]},
-        {"category": "spouse_refusal", "keywords": ["contentieux", "refusant toute conciliation"]},
-        {"category": "procedure", "keywords": ["conciliation", "tribunal", "ordonnance"]}
+        {
+          "category": "divorce_grounds",
+          "keywords": [
+            "adultère",
+            "sévices",
+            "séparation de fait",
+            "stérilité",
+            "absence"
+          ]
+        },
+        {
+          "category": "mutual_consent",
+          "keywords": [
+            "consentement mutuel",
+            "demande conjointe"
+          ]
+        },
+        {
+          "category": "spouse_refusal",
+          "keywords": [
+            "contentieux",
+            "refusant toute conciliation"
+          ]
+        },
+        {
+          "category": "procedure",
+          "keywords": [
+            "conciliation",
+            "tribunal",
+            "ordonnance"
+          ]
+        }
       ],
       "domain": "family_code",
       "difficulty": "hard",
       "language": "fr",
       "scenario_date": "2026-01-15",
       "note": "Regression (CPF 2025, Loi n°012-2025/ALT): the refusal scenario must be answered via divorce contentieux (art. 242-1 grounds, art. 242-13 non-conciliation). The answer must NOT apply art. 223-12 (matrimonial-regime 'passer seul un acte') to divorce, and must not claim a one-year bar to consentement mutuel (art. 241-4 says two years)."
+    },
+    {
+      "id": "qa-101",
+      "question": "Quel est le régime applicable aux exploitations minières artisanales au Burkina Faso ?",
+      "expected_keywords": [
+        "orpaillage",
+        "artisanal",
+        "autorisation"
+      ],
+      "expected_documents": [
+        "Code minier"
+      ],
+      "domain": "mining_law",
+      "difficulty": "medium"
+    },
+    {
+      "id": "qa-102",
+      "question": "Quelles sont les obligations environnementales des exploitants miniers au Burkina Faso ?",
+      "expected_keywords": [
+        "environnement",
+        "réhabilitation",
+        "site"
+      ],
+      "expected_documents": [
+        "Code minier"
+      ],
+      "domain": "mining_law",
+      "difficulty": "medium"
+    },
+    {
+      "id": "qa-103",
+      "question": "Quelle autorité régule les communications électroniques au Burkina Faso ?",
+      "expected_keywords": [
+        "ARCEP",
+        "régulation"
+      ],
+      "expected_documents": [
+        "communications électroniques"
+      ],
+      "domain": "digital_law",
+      "difficulty": "easy"
+    },
+    {
+      "id": "qa-104",
+      "question": "Quelles protections des consommateurs l'ARCEP a-t-elle imposées aux opérateurs mobiles ?",
+      "expected_keywords": [
+        "consommateur",
+        "transparence",
+        "facturation"
+      ],
+      "expected_documents": [
+        "ARCEP"
+      ],
+      "domain": "digital_law",
+      "difficulty": "medium"
+    },
+    {
+      "id": "qa-105",
+      "question": "Quels documents sont exigés pour importer des marchandises au Burkina Faso ?",
+      "expected_keywords": [
+        "déclaration",
+        "douane",
+        "importation"
+      ],
+      "expected_documents": [
+        "Code des douanes"
+      ],
+      "domain": "customs_law",
+      "difficulty": "medium"
+    },
+    {
+      "id": "qa-106",
+      "question": "Quelles règles encadrent l'élevage au Burkina Faso ?",
+      "expected_keywords": [
+        "élevage",
+        "pastoral",
+        "bétail"
+      ],
+      "expected_documents": [
+        "élevage"
+      ],
+      "domain": "agriculture_law",
+      "difficulty": "medium"
+    },
+    {
+      "id": "qa-107",
+      "question": "Quelles sont les conditions d'attribution d'une licence de transport aérien commercial au Burkina Faso ?",
+      "expected_keywords": [
+        "licence",
+        "exploitant",
+        "transport aérien"
+      ],
+      "expected_documents": [
+        "ANAC"
+      ],
+      "domain": "transport_law",
+      "difficulty": "medium"
+    },
+    {
+      "id": "qa-108",
+      "question": "Comment est votée la loi de finances au Burkina Faso ?",
+      "expected_keywords": [
+        "loi de finances",
+        "budget",
+        "assemblée"
+      ],
+      "expected_documents": [
+        "loi de finances"
+      ],
+      "domain": "public_finance",
+      "difficulty": "medium"
+    },
+    {
+      "id": "qa-109",
+      "question": "Quelle juridiction tranche les litiges constitutionnels au Burkina Faso ?",
+      "expected_keywords": [
+        "Conseil constitutionnel",
+        "constitutionnalité"
+      ],
+      "expected_documents": [
+        "Conseil constitutionnel"
+      ],
+      "domain": "justice_organization",
+      "difficulty": "easy"
+    },
+    {
+      "id": "qa-110",
+      "question": "Quel est le rôle de la CNDH au Burkina Faso ?",
+      "expected_keywords": [
+        "droits humains",
+        "CNDH",
+        "promotion"
+      ],
+      "expected_documents": [
+        "CNDH"
+      ],
+      "domain": "human_rights",
+      "difficulty": "easy"
+    },
+    {
+      "id": "qa-111",
+      "question": "Quels documents faut-il pour obtenir un permis de construire au Burkina Faso ?",
+      "expected_keywords": [
+        "permis de construire",
+        "titre de propriété",
+        "plan"
+      ],
+      "expected_documents": [
+        "permis de construire"
+      ],
+      "domain": "government_procedures",
+      "difficulty": "easy"
+    },
+    {
+      "id": "qa-112",
+      "question": "Comment obtenir une CNIB au Burkina Faso ?",
+      "expected_keywords": [
+        "CNIB",
+        "identité",
+        "document"
+      ],
+      "expected_documents": [
+        "CNIB"
+      ],
+      "domain": "government_procedures",
+      "difficulty": "easy"
+    },
+    {
+      "id": "qa-113",
+      "question": "Quelles sont les étapes pour créer une entreprise au Burkina Faso ?",
+      "expected_keywords": [
+        "entreprise",
+        "création",
+        "registre"
+      ],
+      "expected_documents": [
+        "création d'entreprise"
+      ],
+      "domain": "government_procedures",
+      "difficulty": "medium"
+    },
+    {
+      "id": "qa-114",
+      "question": "Quelle caisse gère la sécurité sociale des travailleurs au Burkina Faso ?",
+      "expected_keywords": [
+        "CNSS",
+        "sécurité sociale",
+        "cotisation"
+      ],
+      "expected_documents": [
+        "CNSS"
+      ],
+      "domain": "social_security",
+      "difficulty": "easy"
+    },
+    {
+      "id": "qa-115",
+      "question": "Quelle société produit et distribue l'électricité au Burkina Faso ?",
+      "expected_keywords": [
+        "SONABEL",
+        "électricité"
+      ],
+      "expected_documents": [
+        "SONABEL"
+      ],
+      "domain": "water_energy",
+      "difficulty": "easy"
+    },
+    {
+      "id": "qa-116",
+      "question": "Quelles protections le consommateur a-t-il face aux pratiques commerciales déloyales au Burkina Faso ?",
+      "expected_keywords": [
+        "consommateur",
+        "concurrence",
+        "pratiques"
+      ],
+      "expected_documents": [
+        "consommation"
+      ],
+      "domain": "consumer_law",
+      "difficulty": "medium"
+    },
+    {
+      "id": "qa-117",
+      "question": "Quel texte régit les sociétés coopératives en droit OHADA ?",
+      "expected_keywords": [
+        "coopérative",
+        "acte uniforme",
+        "OHADA"
+      ],
+      "expected_documents": [
+        "Acte uniforme OHADA"
+      ],
+      "domain": "cooperatives",
+      "difficulty": "medium"
+    },
+    {
+      "id": "qa-118",
+      "question": "Quelle organisation gère la propriété intellectuelle au Burkina Faso ?",
+      "expected_keywords": [
+        "OAPI",
+        "propriété intellectuelle"
+      ],
+      "expected_documents": [
+        "OAPI"
+      ],
+      "domain": "intellectual_property",
+      "difficulty": "easy"
+    },
+    {
+      "id": "qa-119",
+      "question": "Quelles sont les obligations du service militaire au Burkina Faso ?",
+      "expected_keywords": [
+        "service militaire",
+        "défense",
+        "appel"
+      ],
+      "expected_documents": [
+        "défense"
+      ],
+      "domain": "defense_security",
+      "difficulty": "medium"
+    },
+    {
+      "id": "qa-120",
+      "question": "Comment obtenir un acte de naissance au Burkina Faso ?",
+      "expected_keywords": [
+        "acte de naissance",
+        "état civil",
+        "déclaration"
+      ],
+      "expected_documents": [
+        "état civil"
+      ],
+      "domain": "civil_status",
+      "difficulty": "easy"
+    },
+    {
+      "id": "qa-121",
+      "question": "Quelles constructions nécessitent un permis de construire au Burkina Faso ?",
+      "expected_keywords": [
+        "permis de construire",
+        "construction",
+        "édifice"
+      ],
+      "expected_documents": [
+        "Code de l'urbanisme"
+      ],
+      "domain": "urbanism_housing",
+      "difficulty": "easy"
+    },
+    {
+      "id": "qa-122",
+      "question": "Quelles sont les compétences des communes au Burkina Faso ?",
+      "expected_keywords": [
+        "commune",
+        "collectivité",
+        "décentralisation"
+      ],
+      "expected_documents": [
+        "collectivités locales"
+      ],
+      "domain": "decentralization",
+      "difficulty": "medium"
+    },
+    {
+      "id": "qa-123",
+      "question": "Quels sont les droits d'un fonctionnaire en cas de licenciement disciplinaire au Burkina Faso ?",
+      "expected_keywords": [
+        "fonctionnaire",
+        "disciplinaire",
+        "procédure"
+      ],
+      "expected_documents": [
+        "fonction publique"
+      ],
+      "domain": "public_service",
+      "difficulty": "medium"
+    },
+    {
+      "id": "qa-124",
+      "question": "Quelles études d'impact sont obligatoires avant un projet au Burkina Faso ?",
+      "expected_keywords": [
+        "étude d'impact",
+        "environnement",
+        "projet"
+      ],
+      "expected_documents": [
+        "Code de l'environnement"
+      ],
+      "domain": "environmental_law",
+      "difficulty": "medium"
+    },
+    {
+      "id": "qa-125",
+      "question": "Quel est le rôle de la BCEAO dans la régulation monétaire de l'UEMOA ?",
+      "expected_keywords": [
+        "BCEAO",
+        "monétaire",
+        "banque centrale"
+      ],
+      "expected_documents": [
+        "BCEAO"
+      ],
+      "domain": "banking_law",
+      "difficulty": "easy"
+    },
+    {
+      "id": "qa-126",
+      "question": "Quelles activités sont interdites dans les forêts classées au Burkina Faso ?",
+      "expected_keywords": [
+        "forêt classée",
+        "interdiction",
+        "coupe"
+      ],
+      "expected_documents": [
+        "forêt"
+      ],
+      "domain": "forestry_wildlife",
+      "difficulty": "medium"
+    },
+    {
+      "id": "qa-127",
+      "question": "Quel organe régule les médias audiovisuels au Burkina Faso ?",
+      "expected_keywords": [
+        "CSC",
+        "communication",
+        "audiovisuel"
+      ],
+      "expected_documents": [
+        "Conseil supérieur de la communication"
+      ],
+      "domain": "press_media",
+      "difficulty": "easy"
+    },
+    {
+      "id": "qa-128",
+      "question": "Quelles structures encadrent la jeunesse et le sport au Burkina Faso ?",
+      "expected_keywords": [
+        "jeunesse",
+        "sport",
+        "ministère"
+      ],
+      "expected_documents": [
+        "jeunesse"
+      ],
+      "domain": "youth_sports",
+      "difficulty": "easy"
+    },
+    {
+      "id": "qa-129",
+      "question": "Comment le patrimoine culturel est-il protégé au Burkina Faso ?",
+      "expected_keywords": [
+        "patrimoine",
+        "culture",
+        "protection"
+      ],
+      "expected_documents": [
+        "patrimoine"
+      ],
+      "domain": "culture_tourism",
+      "difficulty": "medium"
+    },
+    {
+      "id": "qa-130",
+      "question": "Quels avantages le code des investissements offre-t-il aux investisseurs au Burkina Faso ?",
+      "expected_keywords": [
+        "investissement",
+        "avantages",
+        "code"
+      ],
+      "expected_documents": [
+        "Code des investissements"
+      ],
+      "domain": "investment_law",
+      "difficulty": "medium"
+    },
+    {
+      "id": "qa-131",
+      "question": "Quel texte régit les assurances en zone CIMA ?",
+      "expected_keywords": [
+        "assurance",
+        "CIMA",
+        "code"
+      ],
+      "expected_documents": [
+        "CIMA"
+      ],
+      "domain": "insurance_law",
+      "difficulty": "medium"
     }
   ]
 }
