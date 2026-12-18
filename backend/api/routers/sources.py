@@ -10,7 +10,7 @@ document and ``GET /sources/{id}/articles`` is its article index.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from backend.api.deps import get_ctx
@@ -56,6 +56,7 @@ class SourceContent(BaseModel):
 @router.get("", response_model=list[SourceListItem])
 async def list_sources(
     request: Request,
+    response: Response,
     user: TokenPayload = Depends(require_role(Role.VIEWER)),
 ) -> list[SourceListItem]:
     """List every indexed document for the corpus browser.
@@ -63,6 +64,10 @@ async def list_sources(
     Built from the ingestion journal + versions store + the metadata manifest
     (no vector-store queries — safe to call on every page load).
     """
+    # No caching: the corpus grows continuously during ingestion, and a cached
+    # response would keep showing a stale document count (seen: UI frozen at
+    # an old total even after new documents were indexed).
+    response.headers["Cache-Control"] = "no-store"
     import json
 
     from backend.ingestion.versioning import VersionStore
@@ -128,9 +133,11 @@ async def list_sources(
 async def list_articles(
     document_id: str,
     request: Request,
+    response: Response,
     user: TokenPayload = Depends(require_role(Role.VIEWER)),
 ) -> list[ArticleIndexEntry]:
     """Article index of one document (number, section, short preview)."""
+    response.headers["Cache-Control"] = "no-store"
     ctx = get_ctx(request)
     if ctx.vector_store is None:
         raise HTTPException(status_code=503, detail="vector store unavailable")
