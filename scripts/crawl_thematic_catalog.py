@@ -113,7 +113,7 @@ def main() -> None:
             if not found:
                 break
             fiche_urls.extend(found)
-            time.sleep(0.3)
+            time.sleep(2.0)
         fiche_urls = sorted(set(fiche_urls))
         themes.append({"slug": slug, "url": turl, "procedure_urls": fiche_urls})
         all_fiche_urls.extend(fiche_urls)
@@ -125,7 +125,7 @@ def main() -> None:
             procedures.append(parse_fiche(url))
         except Exception as exc:
             print(f"  fiche failed {url}: {exc}")
-        time.sleep(0.4)
+        time.sleep(3.0)
 
     OUT.write_text(
         json.dumps({"version": 1, "themes": themes, "procedures": procedures}, ensure_ascii=False, indent=1),
