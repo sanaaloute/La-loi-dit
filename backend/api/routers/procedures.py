@@ -53,6 +53,20 @@ class GuideOut(BaseModel):
 class ProceduresResponse(BaseModel):
     guides: list[GuideOut]
     total_procedures: int
+    themes: list[ThemeOut] = []
+
+
+class ThemeOut(BaseModel):
+    slug: str
+    procedures: list[ThematicProcedureOut] = []
+
+
+class ThematicProcedureOut(BaseModel):
+    slug: str
+    title: str
+    theme: str = ""
+    summary: str = ""
+    url: str
 
 
 def _read_procedures(data_dir) -> dict[str, Any]:
@@ -62,6 +76,17 @@ def _read_procedures(data_dir) -> dict[str, Any]:
         return {}
     except Exception:
         logger.warning("procedures.json unreadable", exc_info=True)
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _read_themes(data_dir) -> dict[str, Any]:
+    try:
+        raw = json.loads((data_dir / "thematic_procedures.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except Exception:
+        logger.warning("thematic_procedures.json unreadable", exc_info=True)
         return {}
     return raw if isinstance(raw, dict) else {}
 
@@ -91,4 +116,25 @@ async def list_procedures(
                 procedures=procedures,
             )
         )
-    return ProceduresResponse(guides=guides, total_procedures=len(data.get("procedures", [])))
+    return ProceduresResponse(
+        guides=guides,
+        total_procedures=len(data.get("procedures", [])),
+        themes=_theme_items(ctx.settings.data_dir),
+    )
+
+
+def _theme_items(data_dir) -> list[ThemeOut]:
+    data = _read_themes(data_dir)
+    by_url: dict[str, dict] = {}
+    for p in data.get("procedures", []):
+        if p.get("url"):
+            by_url[p["url"]] = p
+    items: list[ThemeOut] = []
+    for theme in data.get("themes", []):
+        procedures = [
+            ThematicProcedureOut(**by_url[url])
+            for url in theme.get("procedure_urls", [])
+            if url in by_url
+        ]
+        items.append(ThemeOut(slug=theme.get("slug", ""), procedures=procedures))
+    return items

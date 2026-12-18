@@ -1095,6 +1095,20 @@ export interface ProcedureGuide {
 export interface ProceduresResponse {
   guides: ProcedureGuide[];
   total_procedures: number;
+  themes: ThemeGroup[];
+}
+
+export interface ThematicProcedure {
+  slug: string;
+  title: string;
+  theme: string;
+  summary: string;
+  url: string;
+}
+
+export interface ThemeGroup {
+  slug: string;
+  procedures: ThematicProcedure[];
 }
 
 export async function listProcedures(token?: string | null): Promise<ProceduresResponse> {

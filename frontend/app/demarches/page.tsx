@@ -7,7 +7,7 @@ import ErrorCard from "@/components/ui/ErrorCard";
 import GatePanel from "@/components/ui/GatePanel";
 import LoadingState from "@/components/ui/LoadingState";
 import { useAuthToken } from "@/lib/useAuth";
-import { listProcedures, type ProcedureGuide, type ProcedureItem } from "@/lib/api";
+import { listProcedures, type ProcedureGuide, type ProcedureItem, type ThemeGroup } from "@/lib/api";
 
 function ProcedureCard({ proc }: { proc: ProcedureItem }) {
   return (
@@ -50,6 +50,8 @@ function ProcedureCard({ proc }: { proc: ProcedureItem }) {
 export default function DemarchesPage() {
   const [token] = useAuthToken();
   const [guides, setGuides] = useState<ProcedureGuide[] | null>(null);
+  const [themes, setThemes] = useState<ThemeGroup[]>([]);
+  const [selectedTheme, setSelectedTheme] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -59,7 +61,11 @@ export default function DemarchesPage() {
     let cancelled = false;
     listProcedures(token)
       .then((data) => {
-        if (!cancelled) setGuides(data.guides);
+        if (!cancelled) {
+          setGuides(data.guides);
+          setThemes(data.themes ?? []);
+          if (data.themes?.length && !selectedTheme) setSelectedTheme(data.themes[0].slug);
+        }
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : "Une erreur est survenue.");
@@ -167,6 +173,60 @@ export default function DemarchesPage() {
                 );
               })}
             </div>
+          )}
+
+          {themes.length > 0 && (
+            <section className="mt-8">
+              <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-gray-900">
+                <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+                Catalogue thématique
+              </h2>
+              <div className="mb-4 flex flex-wrap items-center gap-2">
+                <label htmlFor="theme-select" className="text-xs font-medium text-gray-500">
+                  Thème
+                </label>
+                <select
+                  id="theme-select"
+                  value={selectedTheme}
+                  onChange={(e) => setSelectedTheme(e.target.value)}
+                  className="max-w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs text-gray-700 focus:border-accent/60 focus:outline-none"
+                >
+                  {themes.map((t) => (
+                    <option key={t.slug} value={t.slug}>
+                      {t.slug} ({t.procedures.length})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {(themes.find((t) => t.slug === selectedTheme)?.procedures ?? [])
+                  .filter((p) => {
+                    const q = search.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      p.title.toLowerCase().includes(q) || p.summary.toLowerCase().includes(q)
+                    );
+                  })
+                  .slice(0, 24)
+                  .map((proc) => (
+                    <div key={proc.url} className="rounded-xl border border-gray-200 bg-gray-50 p-4">
+                      <h3 className="text-sm font-semibold text-gray-900">{proc.title}</h3>
+                      {proc.summary && proc.summary !== proc.title && (
+                        <p className="mt-1 text-xs leading-relaxed text-gray-600">{proc.summary}</p>
+                      )}
+                      <a
+                        href={proc.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-accent transition-colors hover:text-accent-hover"
+                      >
+                        Fiche officielle
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+                  ))}
+              </div>
+            </section>
           )}
         </div>
       )}

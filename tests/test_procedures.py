@@ -79,7 +79,27 @@ def test_procedures_empty_without_file(client):
     c, _ = client
     res = c.get("/api/v1/procedures", headers={"Authorization": f"Bearer {_token(c)}"})
     assert res.status_code == 200, res.text
-    assert res.json() == {"guides": [], "total_procedures": 0}
+    assert res.json() == {"guides": [], "total_procedures": 0, "themes": []}
+
+
+def test_procedures_includes_thematic_catalog(client):
+    c, data_dir = client
+    (data_dir / "thematic_procedures.json").write_text(
+        json.dumps({
+            "version": 1,
+            "themes": [{"slug": "urbanisme", "url": "https://example.com/t", "procedure_urls": ["https://example.com/p1"]}],
+            "procedures": [
+                {"slug": "p1", "title": "Permis de construire", "theme": "urbanisme", "summary": "Formalité", "url": "https://example.com/p1"}
+            ],
+        }),
+        encoding="utf-8",
+    )
+    res = c.get("/api/v1/procedures", headers={"Authorization": f"Bearer {_token(c)}"})
+    assert res.status_code == 200, res.text
+    themes = res.json()["themes"]
+    assert len(themes) == 1
+    assert themes[0]["slug"] == "urbanisme"
+    assert themes[0]["procedures"][0]["title"] == "Permis de construire"
 
 
 def test_procedures_dev_mode_allows_anonymous_read(client):
