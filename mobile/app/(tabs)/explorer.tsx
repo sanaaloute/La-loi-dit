@@ -161,10 +161,21 @@ export default function ExplorerScreen() {
     return () => clearTimeout(t);
   }, [query]);
 
+  const [selectedDomain, setSelectedDomain] = useState("");
+
+  const domainFacets = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const s of sources ?? []) {
+      for (const d of s.legal_domains ?? []) counts.set(d, (counts.get(d) ?? 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }, [sources]);
+
   const sections = useMemo(() => {
     if (!sources) return [];
     const groups = new Map<string, SourceListItem[]>();
     for (const s of sources) {
+      if (selectedDomain && !(s.legal_domains ?? []).includes(selectedDomain)) continue;
       const key = folderKey(s.folder);
       const list = groups.get(key);
       if (list) list.push(s);
@@ -174,7 +185,7 @@ export default function ExplorerScreen() {
       title: folderLabel(f),
       data: groups.get(f) ?? [],
     }));
-  }, [sources]);
+  }, [sources, selectedDomain]);
 
   const recentEvents = useMemo(() => {
     const cutoff = Date.now() - VEILLE_WINDOW_MS;
@@ -547,9 +558,32 @@ export default function ExplorerScreen() {
           stickySectionHeadersEnabled={false}
           refreshing={loading}
           onRefresh={reload}
-          keyboardShouldPersistTaps="handled"
           ListHeaderComponent={
-            recentEvents.length > 0 ? (
+            <>
+              <FlatList
+                horizontal
+                data={[{ slug: "", label: "Tous" }, ...domainFacets.map(([slug, count]) => ({ slug, label: `${slug} (${count})` }))]}
+                keyExtractor={(item) => item.slug || "tous"}
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chipRow}
+                renderItem={({ item }) => {
+                  const active = selectedDomain === item.slug;
+                  return (
+                    <Pressable
+                      onPress={() => setSelectedDomain(active ? "" : item.slug)}
+                      style={[
+                        styles.domainChip,
+                        { borderColor: active ? colors.accent : colors.border, backgroundColor: active ? colors.accentLight : colors.surface },
+                      ]}
+                    >
+                      <Text style={[styles.domainChipText, { color: active ? colors.accent : colors.muted }]}>
+                        {item.label}
+                      </Text>
+                    </Pressable>
+                  );
+                }}
+              />
+              {recentEvents.length > 0 ? (
               <View style={styles.veilleCard}>
                 <View style={styles.veilleHeader}>
                   <Ionicons name="notifications" size={15} color={colors.gold} />
@@ -577,7 +611,8 @@ export default function ExplorerScreen() {
                   </Pressable>
                 ))}
               </View>
-            ) : null
+            ) : null}
+          </>
           }
           renderSectionHeader={({ section }) => (
             <Text style={styles.sectionHeader}>{section.title}</Text>
@@ -604,6 +639,13 @@ export default function ExplorerScreen() {
                     </Text>
                   </View>
                 ) : null}
+                {(item.legal_domains ?? []).slice(0, 2).map((d) => (
+                  <View key={d} style={styles.domainBadge}>
+                    <Text style={styles.domainBadgeText} numberOfLines={1}>
+                      {d.replace(/_/g, " ")}
+                    </Text>
+                  </View>
+                ))}
                 <Ionicons name="chevron-forward" size={14} color={colors.faint} />
               </Pressable>
             );
@@ -717,6 +759,24 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 2,
   },
+  domainChip: {
+    borderWidth: 1,
+    borderRadius: 20,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    marginRight: 6,
+  },
+  domainChipText: { fontSize: 11 },
+  domainBadge: {
+    borderWidth: 1,
+    borderColor: colors.accent,
+    backgroundColor: colors.accentLight,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    marginRight: 4,
+  },
+  domainBadgeText: { fontSize: 10, fontWeight: "500", color: colors.accent },
   typeBadgeText: { fontSize: 10, fontWeight: "500", color: colors.accent },
   resultCard: {
     borderWidth: 1,

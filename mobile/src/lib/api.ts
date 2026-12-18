@@ -1164,6 +1164,58 @@ export async function listSources(token?: string | null): Promise<SourceListItem
   return (await res.json()) as SourceListItem[];
 }
 
+// ---------------------------------------------------------------------------
+// Démarches administratives (service-public.gov.bf life-event guides + catalog)
+// ---------------------------------------------------------------------------
+
+export interface ProcedureItem {
+  slug: string;
+  title: string;
+  theme: string;
+  public: string;
+  cost: string;
+  delay: string;
+  description: string;
+  updated_at: string;
+  url: string;
+}
+
+export interface ProcedureGuide {
+  slug: string;
+  title: string;
+  subtitle: string;
+  url: string;
+  procedures: ProcedureItem[];
+}
+
+export interface ThematicProcedure {
+  slug: string;
+  title: string;
+  theme: string;
+  summary: string;
+  url: string;
+}
+
+export interface ThemeGroup {
+  slug: string;
+  procedures: ThematicProcedure[];
+}
+
+export interface ProceduresResponse {
+  guides: ProcedureGuide[];
+  total_procedures: number;
+  themes: ThemeGroup[];
+}
+
+export async function listProcedures(token?: string | null): Promise<ProceduresResponse> {
+  const res = await apiFetch("/procedures", { token });
+  if (!res.ok) {
+    const detail = await safeDetail(res);
+    throw new ApiError(detail ?? `Échec du chargement des démarches (${res.status})`, res.status);
+  }
+  return (await res.json()) as ProceduresResponse;
+}
+
 /** Article index of one document (number, section, short preview). */
 export async function listArticles(
   documentId: string,
