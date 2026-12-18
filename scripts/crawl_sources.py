@@ -52,6 +52,15 @@ SITES = {
         "type": "direct",
         "sections": ["/arretes/", "/decrets/", "/decisions/", "/lois/", "/documents/"],
     },
+    "anac": {
+        "base": "https://anac.bf",
+        "type": "pdf-list",
+        "sections": [
+            "/arretes/", "/decrets-et-decisions/", "/directives-et-circulaires/",
+            "/lois/", "/textes-communautaires/", "/textes-internationaux/",
+            "/exploitations-techniques-ops/", "/permis-dexploitation-aerien-pea/",
+        ],
+    },
 }
 
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) YawotoLegalBot/1.0"}
@@ -93,14 +102,17 @@ def crawl_site(site: str, max_new: int = 0) -> tuple[int, int, int]:
         if cfg["type"] == "wpdm":
             pattern = PACKAGE_RE.pattern.replace("{base}", re.escape(base))
             targets = sorted({m.rstrip("/") + "/" for m in re.findall(pattern, html, re.I)})
-        else:
+        elif cfg["type"] == "direct":
             pattern = DETAIL_RE.pattern.replace("{base}", re.escape(base))
             targets = sorted(set(re.findall(pattern, html, re.I)))
+        else:  # pdf-list: section pages link PDFs directly (no detail page)
+            targets = sorted({u.split("#")[0] for u in PDF_RE.findall(html) if "wp-content/uploads" in u})
 
         for target in targets:
             if max_new and new >= max_new:
                 break
             slug = target.rstrip("/").rsplit("/", 1)[-1]
+            slug = re.sub(r"\.pdf$", "", slug, flags=re.I)
             if slug in done:
                 skipped += 1
                 continue
@@ -109,28 +121,31 @@ def crawl_site(site: str, max_new: int = 0) -> tuple[int, int, int]:
                 done.add(slug)
                 skipped += 1
                 continue
-            try:
-                page = fetch(target).decode("utf-8", errors="replace")
-            except (urllib.error.URLError, TimeoutError) as exc:
-                print(f"  detail page failed {slug}: {exc}")
-                errors += 1
-                continue
-
-            if cfg["type"] == "wpdm":
-                pattern = WPDM_URL_RE.pattern.replace("{base}", re.escape(base))
-                candidates = re.findall(pattern, page, re.I)
-                if not candidates:
-                    print(f"  no download link: {slug}")
-                    errors += 1
-                    continue
-                download = next((c for c in candidates if slug in c), candidates[0]).replace("&amp;", "&")
+            if cfg["type"] == "pdf-list":
+                download = target
             else:
-                pdfs = [u for u in PDF_RE.findall(page) if "wp-content/uploads" in u]
-                if not pdfs:
-                    print(f"  no pdf on page: {slug}")
+                try:
+                    page = fetch(target).decode("utf-8", errors="replace")
+                except (urllib.error.URLError, TimeoutError) as exc:
+                    print(f"  detail page failed {slug}: {exc}")
                     errors += 1
                     continue
-                download = pdfs[0].split("#")[0]
+
+                if cfg["type"] == "wpdm":
+                    pattern = WPDM_URL_RE.pattern.replace("{base}", re.escape(base))
+                    candidates = re.findall(pattern, page, re.I)
+                    if not candidates:
+                        print(f"  no download link: {slug}")
+                        errors += 1
+                        continue
+                    download = next((c for c in candidates if slug in c), candidates[0]).replace("&amp;", "&")
+                else:
+                    pdfs = [u for u in PDF_RE.findall(page) if "wp-content/uploads" in u]
+                    if not pdfs:
+                        print(f"  no pdf on page: {slug}")
+                        errors += 1
+                        continue
+                    download = pdfs[0].split("#")[0]
 
             try:
                 payload = fetch(download, timeout=90)
