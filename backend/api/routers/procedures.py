@@ -50,10 +50,12 @@ class GuideOut(BaseModel):
     procedures: list[ProcedureOut] = []
 
 
-class ProceduresResponse(BaseModel):
-    guides: list[GuideOut]
-    total_procedures: int
-    themes: list[ThemeOut] = []
+class ThematicProcedureOut(BaseModel):
+    slug: str
+    title: str
+    theme: str = ""
+    summary: str = ""
+    url: str
 
 
 class ThemeOut(BaseModel):
@@ -61,12 +63,10 @@ class ThemeOut(BaseModel):
     procedures: list[ThematicProcedureOut] = []
 
 
-class ThematicProcedureOut(BaseModel):
-    slug: str
-    title: str
-    theme: str = ""
-    summary: str = ""
-    url: str
+class ProceduresResponse(BaseModel):
+    guides: list[GuideOut]
+    total_procedures: int
+    themes: list[ThemeOut] = []
 
 
 def _read_procedures(data_dir) -> dict[str, Any]:
