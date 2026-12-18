@@ -15,8 +15,8 @@ from __future__ import annotations
 import html as html_lib
 import json
 import re
+import subprocess
 import time
-import urllib.request
 from pathlib import Path
 from urllib.parse import quote, urlsplit, urlunsplit
 
@@ -28,9 +28,18 @@ OUT = Path(__file__).resolve().parent.parent / "data" / "thematic_procedures.jso
 def fetch(url: str, timeout: int = 45) -> str:
     parts = urlsplit(url)
     url = urlunsplit((parts.scheme, parts.netloc, quote(parts.path, safe="/%"), parts.query, parts.fragment))
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read().decode("utf-8", errors="replace")
+    # curl has reliable connect/read timeouts; urllib hangs indefinitely on
+    # SSL reads when the server stops responding mid-response (observed on
+    # this site: a 13-minute hung read with no timeout firing).
+    import subprocess
+
+    result = subprocess.run(
+        ["curl", "-sL", "-m", str(timeout), "-A", UA["User-Agent"], url],
+        capture_output=True,
+        timeout=timeout + 10,
+        check=False,
+    )
+    return result.stdout.decode("utf-8", errors="replace")
 
 
 def text_lines(html: str) -> list[str]:
