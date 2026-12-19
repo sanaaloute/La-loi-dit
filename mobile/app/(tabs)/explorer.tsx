@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   FlatList,
   Linking,
+  Modal,
   Pressable,
   SectionList,
   StyleSheet,
@@ -45,6 +46,56 @@ const FOLDER_LABELS: Record<string, string> = {
 };
 
 const FOLDER_ORDER = ["bf", "ohada", "uemoa", "cima", "autres"];
+
+const DOMAIN_LABELS: Record<string, string> = {
+  constitution: "Constitution",
+  criminal_law: "Droit pénal",
+  civil_law: "Droit civil",
+  family_code: "Droit de la famille",
+  labor_code: "Droit du travail",
+  tax_law: "Droit fiscal",
+  commercial_law: "Droit commercial",
+  ohada_law: "Droit OHADA",
+  administrative_law: "Droit administratif",
+  land_law: "Droit foncier",
+  procurement_law: "Marchés publics",
+  environmental_law: "Droit de l'environnement",
+  immigration: "Immigration",
+  public_service: "Fonction publique",
+  elections: "Élections",
+  health_regulations: "Réglementation sanitaire",
+  education_regulations: "Droit de l'éducation",
+  government_procedures: "Démarches administratives",
+  traffic_law: "Droit de la circulation",
+  social_security: "Sécurité sociale",
+  mining_law: "Droit minier",
+  digital_law: "Numérique et télécommunications",
+  customs_law: "Douanes",
+  agriculture_law: "Agriculture et élevage",
+  water_energy: "Eau et énergie",
+  transport_law: "Transports",
+  public_finance: "Finances publiques",
+  banking_law: "Banque et monnaie",
+  insurance_law: "Assurances",
+  justice_organization: "Organisation judiciaire",
+  decentralization: "Collectivités locales",
+  consumer_law: "Consommation et concurrence",
+  investment_law: "Investissements",
+  cooperatives: "Coopératives et mutuelles",
+  forestry_wildlife: "Forêts et faune",
+  culture_tourism: "Culture et tourisme",
+  defense_security: "Défense et sécurité nationale",
+  press_media: "Communication et médias",
+  civil_status: "État civil et nationalité",
+  urbanism_housing: "Urbanisme et habitat",
+  intellectual_property: "Propriété intellectuelle",
+  human_rights: "Droits humains",
+  youth_sports: "Jeunesse et sports",
+};
+
+function domainLabel(slug: string): string {
+  return DOMAIN_LABELS[slug] ?? slug.replace(/_/g, " ");
+}
 
 function folderLabel(folder: string): string {
   return FOLDER_LABELS[folder] ?? "Autres";
@@ -162,6 +213,7 @@ export default function ExplorerScreen() {
   }, [query]);
 
   const [selectedDomain, setSelectedDomain] = useState("");
+  const [domainPickerOpen, setDomainPickerOpen] = useState(false);
 
   const domainFacets = useMemo(() => {
     const counts = new Map<string, number>();
@@ -560,29 +612,12 @@ export default function ExplorerScreen() {
           onRefresh={reload}
           ListHeaderComponent={
             <>
-              <FlatList
-                horizontal
-                data={[{ slug: "", label: "Tous" }, ...domainFacets.map(([slug, count]) => ({ slug, label: `${slug} (${count})` }))]}
-                keyExtractor={(item) => item.slug || "tous"}
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.chipRow}
-                renderItem={({ item }) => {
-                  const active = selectedDomain === item.slug;
-                  return (
-                    <Pressable
-                      onPress={() => setSelectedDomain(active ? "" : item.slug)}
-                      style={[
-                        styles.domainChip,
-                        { borderColor: active ? colors.accent : colors.border, backgroundColor: active ? colors.accentLight : colors.surface },
-                      ]}
-                    >
-                      <Text style={[styles.domainChipText, { color: active ? colors.accent : colors.muted }]}>
-                        {item.label}
-                      </Text>
-                    </Pressable>
-                  );
-                }}
-              />
+              <Pressable onPress={() => setDomainPickerOpen(true)} style={styles.domainDropdown}>
+                <Text style={styles.domainDropdownText} numberOfLines={1}>
+                  {selectedDomain ? `${domainLabel(selectedDomain)} (${domainFacets.find(([s]) => s === selectedDomain)?.[1] ?? 0})` : "Tous les domaines"}
+                </Text>
+                <Ionicons name="chevron-down-outline" size={14} color={colors.muted} />
+              </Pressable>
               {recentEvents.length > 0 ? (
               <View style={styles.veilleCard}>
                 <View style={styles.veilleHeader}>
@@ -642,7 +677,7 @@ export default function ExplorerScreen() {
                 {(item.legal_domains ?? []).slice(0, 2).map((d) => (
                   <View key={d} style={styles.domainBadge}>
                     <Text style={styles.domainBadgeText} numberOfLines={1}>
-                      {d.replace(/_/g, " ")}
+                      {domainLabel(d)}
                     </Text>
                   </View>
                 ))}
@@ -652,6 +687,39 @@ export default function ExplorerScreen() {
           }}
         />
       )}
+      <Modal
+        visible={domainPickerOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDomainPickerOpen(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setDomainPickerOpen(false)}>
+          <View style={[styles.modalCard, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}>
+            <Text style={styles.modalTitle}>Filtrer par domaine</Text>
+            <FlatList
+              data={[{ slug: "", label: "Tous les domaines" }, ...domainFacets.map(([slug, count]) => ({ slug, label: `${domainLabel(slug)} (${count})` }))]}
+              keyExtractor={(item) => item.slug || "tous"}
+              renderItem={({ item }) => {
+                const active = selectedDomain === item.slug;
+                return (
+                  <Pressable
+                    onPress={() => {
+                      setSelectedDomain(item.slug);
+                      setDomainPickerOpen(false);
+                    }}
+                    style={styles.modalRow}
+                  >
+                    <Text style={[styles.modalRowText, { color: active ? colors.accent : colors.ink }]}>
+                      {item.label}
+                    </Text>
+                    {active ? <Ionicons name="checkmark" size={16} color={colors.accent} /> : null}
+                  </Pressable>
+                );
+              }}
+            />
+          </View>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -777,6 +845,41 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     marginRight: 4,
   },
   domainBadgeText: { fontSize: 10, fontWeight: "500", color: colors.accent },
+  domainDropdown: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 6,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginBottom: 8,
+  },
+  domainDropdownText: { fontSize: 12, color: colors.ink, maxWidth: 260 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.5)",
+    justifyContent: "center",
+    padding: 24,
+  },
+  modalCard: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 16,
+    maxHeight: "70%",
+  },
+  modalTitle: { fontSize: 15, fontWeight: "700", color: colors.ink, marginBottom: 10 },
+  modalRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  modalRowText: { fontSize: 13 },
   typeBadgeText: { fontSize: 10, fontWeight: "500", color: colors.accent },
   resultCard: {
     borderWidth: 1,
