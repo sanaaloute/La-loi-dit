@@ -1216,6 +1216,26 @@ export async function listProcedures(token?: string | null): Promise<ProceduresR
   return (await res.json()) as ProceduresResponse;
 }
 
+/** Transcribe one audio file to text via the backend's cloud STT model. */
+export async function transcribeAudioFile(
+  file: { uri: string; name?: string },
+  token?: string | null,
+): Promise<string> {
+  const form = new FormData();
+  form.append("file", {
+    uri: file.uri,
+    name: file.name ?? "dictation.m4a",
+    type: "audio/mp4",
+  } as unknown as Blob);
+  const res = await apiFetch("/stt/transcribe", { method: "POST", token, body: form });
+  if (!res.ok) {
+    const detail = await safeDetail(res);
+    throw new ApiError(detail ?? `Échec de la transcription (${res.status})`, res.status);
+  }
+  const body = (await res.json()) as { transcript: string };
+  return body.transcript;
+}
+
 /** Article index of one document (number, section, short preview). */
 export async function listArticles(
   documentId: string,

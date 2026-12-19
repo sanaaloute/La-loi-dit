@@ -356,7 +356,7 @@ def create_app() -> FastAPI:
         return PlainTextResponse(generate_latest().decode("utf-8"), media_type=CONTENT_TYPE_LATEST)
 
     # --- routers under /api/v1 ---
-    from backend.api.routers import admin, articles, auth, bookmarks, chat, citations, documents, dossiers, draft, export, freshness, legal, mobile, models, payments, procedures, push, search, share, sources, usage
+    from backend.api.routers import admin, articles, auth, bookmarks, chat, citations, documents, dossiers, draft, export, freshness, legal, mobile, models, payments, procedures, push, search, share, sources, stt, usage
 
     app.include_router(admin.router, prefix="/api/v1")
     app.include_router(articles.router, prefix="/api/v1")
@@ -378,6 +378,7 @@ def create_app() -> FastAPI:
     app.include_router(search.router, prefix="/api/v1")
     app.include_router(share.router, prefix="/api/v1")
     app.include_router(sources.router, prefix="/api/v1")
+    app.include_router(stt.router, prefix="/api/v1")
     app.include_router(usage.router, prefix="/api/v1")
 
     return app

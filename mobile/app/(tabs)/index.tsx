@@ -18,10 +18,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import * as DocumentPicker from "expo-document-picker";
-import {
-  ExpoSpeechRecognitionModule,
-  useSpeechRecognitionEvent,
-} from "expo-speech-recognition";
+import { useAudioRecorder, requestRecordingPermissionsAsync, RecordingPresets } from "expo-audio";
 import { SafeAreaView } from "react-native-safe-area-context";
 import AnswerView from "../../src/components/AnswerView";
 import CitationPanel from "../../src/components/CitationPanel";
@@ -34,6 +31,7 @@ import {
   createShare,
   deleteBookmark,
   getPreferences,
+  transcribeAudioFile,
   uploadChatAttachment,
   type ChatResponse,
   type ExportItem,
@@ -153,88 +151,82 @@ export default function ChatScreen() {
   // it links to the pricing page the backend rejected the tier (403 = gratuit).
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
   const [attachNotice, setAttachNotice] = useState<{ text: string; upsell: boolean } | null>(null);
-  // Live dictation: interim results land in the composer, finals append
-  // permanently (native recognizer, offline-capable on-device models).
+  // Dictation: record an audio clip with expo-audio and transcribe it through
+  // the backend's cloud STT endpoint (no on-device language model required).
   const [dictating, setDictating] = useState(false);
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const dictationBaseRef = useRef("");
   const dictationStartRef = useRef(0);
   const dictationManualStopRef = useRef(false);
+  const dictationTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef(input);
   inputRef.current = input;
 
-  useSpeechRecognitionEvent("start", () => setDictating(true));
-  useSpeechRecognitionEvent("end", () => {
-    // Silence auto-ends the native recognizer after a few seconds. Keep
-    // listening through pauses: restart until the user stops manually or the
-    // 60-second cap is reached, instead of auto-releasing the recording.
-    const elapsed = Date.now() - dictationStartRef.current;
-    if (!dictationManualStopRef.current && elapsed < 60_000) {
-      ExpoSpeechRecognitionModule.start({
-        lang: "fr-FR",
-        interimResults: true,
-        continuous: true,
-      });
-    } else {
-      setDictating(false);
-    }
-  });
-  useSpeechRecognitionEvent("error", (event) => {
-    setDictating(false);
-    const code = (event as { code?: string; message?: string }).code ?? "unknown";
-    setAttachNotice({
-      text: `La dictée a échoué (${code}). Vérifiez que la reconnaissance vocale est disponible sur cet appareil.`,
-      upsell: false,
-    });
-  });
-  useSpeechRecognitionEvent("result", (event) => {
-    const transcript = event.results[0]?.transcript ?? "";
-    const base = dictationBaseRef.current;
-    if (event.isFinal) {
-      const committed = `${base}${base && !base.endsWith(" ") ? " " : ""}${transcript}`;
-      dictationBaseRef.current = committed;
-      setInput(committed);
-    } else if (transcript) {
-      setInput(`${base}${base && !base.endsWith(" ") ? " " : ""}${transcript}`);
-    }
-  });
-
-  // Sending clears the composer; an active dictation must stop too, otherwise
-  // it would keep appending words into the next question.
   useEffect(() => {
-    if (busy && dictating) ExpoSpeechRecognitionModule.stop();
+    if (busy && dictating) {
+      void (async () => {
+        if (recorder) await recorder.stop();
+      })();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy]);
 
   async function toggleDictation() {
     if (dictating) {
       dictationManualStopRef.current = true;
-      ExpoSpeechRecognitionModule.stop();
+      if (dictationTimeoutRef.current) clearTimeout(dictationTimeoutRef.current);
+      if (recorder) {
+        const uri = recorder.uri;
+        await recorder.stop();
+        await uploadDictation(uri);
+      }
       return;
     }
-    const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+    const perm = await requestRecordingPermissionsAsync();
     if (!perm.granted) {
       setAttachNotice({ text: "Autorisez le micro pour dicter votre question.", upsell: false });
-      return;
-    }
-    if (!ExpoSpeechRecognitionModule.isRecognitionAvailable()) {
-      setAttachNotice({
-        text: "La reconnaissance vocale n'est pas disponible sur cet appareil (service de reconnaissance absent ou langue non installée).",
-        upsell: false,
-      });
       return;
     }
     dictationBaseRef.current = inputRef.current;
     dictationStartRef.current = Date.now();
     dictationManualStopRef.current = false;
     try {
-      ExpoSpeechRecognitionModule.start({
-        lang: "fr-FR",
-        interimResults: true,
-        continuous: true,
+      recorder.record();
+      setDictating(true);
+      // Auto-stop and transcribe at the 60-second cap.
+      dictationTimeoutRef.current = setTimeout(() => {
+        if (recorder && !dictationManualStopRef.current) {
+          void (async () => {
+            const uri = recorder!.uri;
+            await recorder!.stop();
+            await uploadDictation(uri);
+          })();
+        }
+      }, 60_000);
+    } catch (err) {
+      setDictating(false);
+      setAttachNotice({
+        text: `Impossible de démarrer l'enregistrement : ${err instanceof Error ? err.message : String(err)}`,
+        upsell: false,
       });
+    }
+  }
+
+  async function uploadDictation(uri: string | null) {
+    setDictating(false);
+    if (!uri) {
+      setAttachNotice({ text: "Aucun enregistrement à transcrire.", upsell: false });
+      return;
+    }
+    try {
+      const transcript = await transcribeAudioFile({ uri }, token);
+      const base = dictationBaseRef.current;
+      const committed = `${base}${base && !base.endsWith(" ") ? " " : ""}${transcript}`;
+      setInput(committed);
+      dictationBaseRef.current = committed;
     } catch (err) {
       setAttachNotice({
-        text: `Impossible de démarrer la dictée : ${err instanceof Error ? err.message : String(err)}`,
+        text: `La transcription a échoué : ${err instanceof Error ? err.message : String(err)}`,
         upsell: false,
       });
     }
