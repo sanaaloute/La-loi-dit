@@ -25,10 +25,10 @@ _FORMAT_BY_EXTENSION = {
     ".aiff": "aiff",
     ".aac": "aac",
     ".ogg": "ogg",
-    ".opus": "ogg",
+    ".opus": "opus",
     ".flac": "flac",
-    ".m4a": "mp4",
-    ".webm": "mp3",
+    ".m4a": "m4a",
+    ".webm": "webm",
 }
 
 _TRANSCRIBE_PROMPT = (

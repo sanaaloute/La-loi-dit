@@ -97,3 +97,12 @@ async def test_transcribe_uses_main_llm_key(monkeypatch):
     )
     assert await transcribe_audio(settings, b"audio", ".m4a") == "bonjour"
     assert captured["authorization"] == "Bearer main-key"
+
+
+def test_audio_format_preserves_container_names():
+    from backend.core.stt import audio_format
+
+    assert audio_format(".m4a") == "m4a"
+    assert audio_format(".webm") == "webm"
+    assert audio_format(".opus") == "opus"
+    assert audio_format(".wav") == "wav"
