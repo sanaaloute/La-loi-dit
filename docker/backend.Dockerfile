@@ -70,9 +70,10 @@ ENV PYTHONUNBUFFERED=1 \
 
 # curl: healthcheck. libgomp1: OpenMP runtime required by paddlepaddle (OCR).
 # tesseract + poppler-utils: default OCR provider (Tesseract) and PDF utilities.
-# tesseract-ocr-fra provides French language models.
+# tesseract-ocr-fra provides French language models. ffmpeg normalizes
+# compressed audio to WAV before cloud transcription.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl libgomp1 \
+    && apt-get install -y --no-install-recommends curl libgomp1 ffmpeg \
        tesseract-ocr tesseract-ocr-fra poppler-utils \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system app && useradd --system --gid app --home /app app

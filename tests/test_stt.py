@@ -86,9 +86,16 @@ async def test_transcribe_uses_main_llm_key(monkeypatch):
 
         async def post(self, url, json, headers):
             captured["authorization"] = headers["Authorization"]
+            captured["format"] = json["messages"][0]["content"][1]["input_audio"]["format"]
             return FakeResponse()
 
+    async def fake_normalize(content, extension):
+        assert content == b"audio"
+        assert extension == ".m4a"
+        return b"wav-bytes", "wav"
+
     monkeypatch.setattr("backend.core.stt.httpx.AsyncClient", FakeClient)
+    monkeypatch.setattr("backend.core.stt._normalize_audio", fake_normalize)
     settings = Settings(
         _env_file=None,
         llm_provider="openrouter",
@@ -97,6 +104,7 @@ async def test_transcribe_uses_main_llm_key(monkeypatch):
     )
     assert await transcribe_audio(settings, b"audio", ".m4a") == "bonjour"
     assert captured["authorization"] == "Bearer main-key"
+    assert captured["format"] == "wav"
 
 
 def test_audio_format_preserves_container_names():

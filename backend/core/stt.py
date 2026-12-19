@@ -8,8 +8,11 @@ need an on-device speech-recognition model.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
+from pathlib import Path
+import tempfile
 
 import httpx
 
@@ -53,6 +56,53 @@ def audio_format(extension: str) -> str:
     return _FORMAT_BY_EXTENSION.get(extension.lower(), "mp3")
 
 
+async def _normalize_audio(audio_bytes: bytes, extension: str) -> tuple[bytes, str]:
+    extension = extension.lower()
+    if extension not in {".m4a", ".aiff", ".aac", ".ogg", ".opus", ".flac", ".webm"}:
+        return audio_bytes, audio_format(extension)
+    with tempfile.TemporaryDirectory(prefix="yawoto-stt-") as directory:
+        source = Path(directory) / f"input{extension}"
+        target = Path(directory) / "output.wav"
+        await asyncio.to_thread(source.write_bytes, audio_bytes)
+        try:
+            process = await asyncio.create_subprocess_exec(
+                "ffmpeg",
+                "-nostdin",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-i",
+                str(source),
+                "-vn",
+                "-map_metadata",
+                "-1",
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+                "-c:a",
+                "pcm_s16le",
+                "-threads",
+                "1",
+                str(target),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except FileNotFoundError as exc:
+            raise SttUnavailableError("La conversion audio nécessite ffmpeg.") from exc
+        try:
+            _, stderr = await asyncio.wait_for(process.communicate(), timeout=60.0)
+        except TimeoutError:
+            process.kill()
+            await process.communicate()
+            raise RuntimeError("audio conversion timed out")
+        if process.returncode != 0:
+            detail = stderr.decode("utf-8", errors="replace")[:500]
+            raise RuntimeError(f"audio conversion failed: {detail}")
+        return await asyncio.to_thread(target.read_bytes), "wav"
+
+
 async def transcribe_audio(
     settings: Settings,
     audio_bytes: bytes,
@@ -69,6 +119,7 @@ async def transcribe_audio(
         raise SttUnavailableError(
             "La transcription audio nécessite le provider OpenRouter."
         )
+    audio_bytes, provider_format = await _normalize_audio(audio_bytes, extension)
     base = (settings.llm_api_base or "").strip() or PROVIDER_DEFAULT_API_BASES["openrouter"]
     payload = {
         "model": settings.stt_model,
@@ -81,7 +132,7 @@ async def transcribe_audio(
                         "type": "input_audio",
                         "input_audio": {
                             "data": base64.b64encode(audio_bytes).decode("ascii"),
-                            "format": audio_format(extension),
+                            "format": provider_format,
                         },
                     },
                 ],
