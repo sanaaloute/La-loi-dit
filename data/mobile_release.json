@@ -1,4 +1,4 @@
 {
-  "latest_version": "1.3.0",
-  "release_notes": "Nouvel onglet Démarches : guides par événement de vie et catalogue thématique des procédures administratives (documents requis, coûts, délais). Filtres et badges par domaine juridique dans Sources officielles."
+  "latest_version": "1.3.2",
+  "release_notes": "Analyse des dossiers en arrière-plan, même lorsque le téléphone se verrouille. Reprise automatique des conversations et des analyses après une coupure de connexion. Saisie vocale améliorée : dictez vos questions en français jusqu’à 60 secondes. Nouvelles suggestions de questions à chaque conversation."
 }
