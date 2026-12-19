@@ -1,6 +1,6 @@
 """Speech-to-text endpoint: transcribe an audio file via the cloud STT model.
 
-Accepts one audio file (m4a/mp3/wav/ogg) and returns its transcript using
+Accepts one supported audio file and returns its transcript using
 backend.core.stt.transcribe_audio (OpenRouter Voxtral). Used by the mobile
 dictation flow instead of on-device recognition, so no on-device language
 model is required and French works out of the box on any device.

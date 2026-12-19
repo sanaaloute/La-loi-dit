@@ -18,7 +18,13 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import * as DocumentPicker from "expo-document-picker";
-import { useAudioRecorder, requestRecordingPermissionsAsync, RecordingPresets } from "expo-audio";
+import {
+  RecordingPresets,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  useAudioRecorder,
+  useAudioRecorderState,
+} from "expo-audio";
 import { SafeAreaView } from "react-native-safe-area-context";
 import AnswerView from "../../src/components/AnswerView";
 import CitationPanel from "../../src/components/CitationPanel";
@@ -154,55 +160,63 @@ export default function ChatScreen() {
   // Dictation: record an audio clip with expo-audio and transcribe it through
   // the backend's cloud STT endpoint (no on-device language model required).
   const [dictating, setDictating] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recorderState = useAudioRecorderState(recorder, 250);
   const dictationBaseRef = useRef("");
-  const dictationStartRef = useRef(0);
-  const dictationManualStopRef = useRef(false);
+  const dictationStoppingRef = useRef(false);
   const dictationTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef(input);
   inputRef.current = input;
+  const dictationSeconds = Math.min(60, Math.floor(recorderState.durationMillis / 1000));
 
   useEffect(() => {
-    if (busy && dictating) {
-      void (async () => {
-        if (recorder) await recorder.stop();
-      })();
-    }
+    if (busy && dictating) void finishDictation();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy]);
 
+  useEffect(() => () => {
+    if (dictationTimeoutRef.current) clearTimeout(dictationTimeoutRef.current);
+  }, []);
+
+  async function finishDictation() {
+    if (dictationStoppingRef.current) return;
+    dictationStoppingRef.current = true;
+    if (dictationTimeoutRef.current) clearTimeout(dictationTimeoutRef.current);
+    dictationTimeoutRef.current = null;
+    try {
+      await recorder.stop();
+      await uploadDictation(recorder.uri);
+    } catch (err) {
+      setDictating(false);
+      setAttachNotice({
+        text: `Impossible de finaliser l'enregistrement : ${err instanceof Error ? err.message : String(err)}`,
+        upsell: false,
+      });
+    } finally {
+      dictationStoppingRef.current = false;
+    }
+  }
+
   async function toggleDictation() {
     if (dictating) {
-      dictationManualStopRef.current = true;
-      if (dictationTimeoutRef.current) clearTimeout(dictationTimeoutRef.current);
-      if (recorder) {
-        const uri = recorder.uri;
-        await recorder.stop();
-        await uploadDictation(uri);
-      }
+      await finishDictation();
       return;
     }
+    if (transcribing || dictationStoppingRef.current) return;
+    setAttachNotice(null);
     const perm = await requestRecordingPermissionsAsync();
     if (!perm.granted) {
       setAttachNotice({ text: "Autorisez le micro pour dicter votre question.", upsell: false });
       return;
     }
     dictationBaseRef.current = inputRef.current;
-    dictationStartRef.current = Date.now();
-    dictationManualStopRef.current = false;
     try {
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      await recorder.prepareToRecordAsync();
       recorder.record();
       setDictating(true);
-      // Auto-stop and transcribe at the 60-second cap.
-      dictationTimeoutRef.current = setTimeout(() => {
-        if (recorder && !dictationManualStopRef.current) {
-          void (async () => {
-            const uri = recorder!.uri;
-            await recorder!.stop();
-            await uploadDictation(uri);
-          })();
-        }
-      }, 60_000);
+      dictationTimeoutRef.current = setTimeout(() => void finishDictation(), 60_000);
     } catch (err) {
       setDictating(false);
       setAttachNotice({
@@ -218,6 +232,7 @@ export default function ChatScreen() {
       setAttachNotice({ text: "Aucun enregistrement à transcrire.", upsell: false });
       return;
     }
+    setTranscribing(true);
     try {
       const transcript = await transcribeAudioFile({ uri }, token);
       const base = dictationBaseRef.current;
@@ -229,6 +244,8 @@ export default function ChatScreen() {
         text: `La transcription a échoué : ${err instanceof Error ? err.message : String(err)}`,
         upsell: false,
       });
+    } finally {
+      setTranscribing(false);
     }
   }
 
@@ -410,7 +427,7 @@ export default function ChatScreen() {
     return { conversationItems: items, queryByAssistantId: queries };
   }, [messages]);
 
-  const sendDisabled = input.trim().length === 0 || wordCount > MAX_WORDS || busy;
+  const sendDisabled = input.trim().length === 0 || wordCount > MAX_WORDS || busy || dictating || transcribing;
 
   // -------------------------------------------------------------------------
   // Answer actions: copy, bookmark toggle + public share link
@@ -850,6 +867,20 @@ export default function ChatScreen() {
               ) : null}
             </Text>
           ) : null}
+          {dictating || transcribing ? (
+            <View style={styles.busyRow} accessibilityLiveRegion="polite">
+              {transcribing ? (
+                <ActivityIndicator size={14} color={colors.accent} />
+              ) : (
+                <Ionicons name="mic" size={14} color={colors.accent} />
+              )}
+              <Text style={styles.busyLabel}>
+                {transcribing
+                  ? "Transcription en cours…"
+                  : `Enregistrement… ${Math.floor(dictationSeconds / 60)}:${String(dictationSeconds % 60).padStart(2, "0")} / 1:00`}
+              </Text>
+            </View>
+          ) : null}
           <View style={styles.composerRow}>
             <Pressable
               onPress={() => void handleAttach()}
@@ -865,16 +896,20 @@ export default function ChatScreen() {
               placeholder="Posez votre question."
               placeholderTextColor={colors.faint}
               multiline
-              editable={!busy}
+              editable={!busy && !dictating && !transcribing}
               style={styles.input}
             />
             <Pressable
               onPress={() => void toggleDictation()}
-              disabled={busy}
+              disabled={busy || transcribing}
               style={[styles.roundButton, dictating ? styles.roundButtonAccent : styles.roundButtonMuted]}
-              accessibilityLabel={dictating ? "Arrêter la dictée" : "Dicter votre question"}
+              accessibilityLabel={transcribing ? "Transcription en cours" : dictating ? "Arrêter la dictée" : "Dicter votre question"}
             >
-              <Ionicons name={dictating ? "mic" : "mic-outline"} size={16} color={dictating ? "#fff" : colors.muted} />
+              {transcribing ? (
+                <ActivityIndicator size={16} color={colors.muted} />
+              ) : (
+                <Ionicons name={dictating ? "mic" : "mic-outline"} size={16} color={dictating ? "#fff" : colors.muted} />
+              )}
             </Pressable>
             {busy ? (
               <Pressable

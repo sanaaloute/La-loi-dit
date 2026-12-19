@@ -59,3 +59,41 @@ def test_transcribe_rejects_empty_file(client):
         headers={"Authorization": f"Bearer {token}"},
     )
     assert res.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_transcribe_uses_main_llm_key(monkeypatch):
+    from backend.core.config import Settings
+    from backend.core.stt import transcribe_audio
+
+    captured = {}
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {"choices": [{"message": {"content": "bonjour"}}]}
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def post(self, url, json, headers):
+            captured["authorization"] = headers["Authorization"]
+            return FakeResponse()
+
+    monkeypatch.setattr("backend.core.stt.httpx.AsyncClient", FakeClient)
+    settings = Settings(
+        _env_file=None,
+        llm_provider="openrouter",
+        llm_api_key="main-key",
+        openrouter_api_key="",
+    )
+    assert await transcribe_audio(settings, b"audio", ".m4a") == "bonjour"
+    assert captured["authorization"] == "Bearer main-key"

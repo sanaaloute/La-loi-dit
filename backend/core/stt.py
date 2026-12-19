@@ -1,10 +1,9 @@
 """Audio transcription for chat attachments via OpenRouter.
 
 OpenRouter exposes audio-capable models through the OpenAI-compatible chat
-completions API (``input_audio`` content parts). This is a batch transcription
-path — real-time dictation lives client-side (Web Speech API / native mobile
-recognizer); this module transcribes uploaded audio files and serves as the
-fallback where on-device dictation is unavailable.
+completions API (``input_audio`` content parts). This batch transcription path
+serves both uploaded audio attachments and mobile dictation, so devices do not
+need an on-device speech-recognition model.
 """
 
 from __future__ import annotations
@@ -46,7 +45,7 @@ class SttUnavailableError(RuntimeError):
 def stt_available(settings: Settings) -> bool:
     """True when the configured provider can transcribe audio."""
     provider = (settings.llm_provider or "").strip().lower()
-    return provider == "openrouter" and bool(settings.openrouter_api_key)
+    return provider == "openrouter" and bool(settings.llm_api_key or settings.openrouter_api_key)
 
 
 def audio_format(extension: str) -> str:
@@ -90,7 +89,7 @@ async def transcribe_audio(
         ],
     }
     headers = {
-        "Authorization": f"Bearer {settings.openrouter_api_key}",
+        "Authorization": f"Bearer {settings.llm_api_key or settings.openrouter_api_key}",
         "Content-Type": "application/json",
     }
     async with httpx.AsyncClient(timeout=timeout) as client:

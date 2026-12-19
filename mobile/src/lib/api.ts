@@ -1227,7 +1227,7 @@ export async function transcribeAudioFile(
     name: file.name ?? "dictation.m4a",
     type: "audio/mp4",
   } as unknown as Blob);
-  const res = await apiFetch("/stt/transcribe", { method: "POST", token, body: form });
+  const res = await apiFetch("/stt/transcribe", { method: "POST", token, body: form, timeoutMs: 125_000 });
   if (!res.ok) {
     const detail = await safeDetail(res);
     throw new ApiError(detail ?? `Échec de la transcription (${res.status})`, res.status);
