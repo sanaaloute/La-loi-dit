@@ -5,7 +5,9 @@ and the merchant documentation):
 
 - Create intent: ``POST {base}/api/v1/groups/{group_id}/payment-intent/{project_id}``
   with header ``x-api-key`` and body ``{"paymentAmount": <float XOF>,
-  "reference": str, "articles": [{"title", "description", "price"}]}``.
+  "reference": str, "apiEnv": "test" | "prod",
+  "articles": [{"title", "description", "price"}]}``. Sandbox and production
+  use the same host; ``apiEnv`` selects the provider environment.
   The 200/201 response carries ``checkoutPageUrlWithPaymentToken`` — the user
   is redirected there to pick an operator (Orange Money, Moov, Telecel,
   Coris…) and pay.
@@ -33,7 +35,7 @@ logger = logging.getLogger(__name__)
 
 _BASE_URLS = {
     "production": "https://api.yengapay.com",
-    "staging": "https://api.staging.yengapay.com",
+    "staging": "https://api.yengapay.com",
 }
 
 #: Yengapay payment statuses -> internal payment row statuses.
@@ -100,6 +102,11 @@ class YengapayClient:
         env = (self.settings.yengapay_environment or "production").strip().lower()
         return _BASE_URLS.get(env, _BASE_URLS["production"])
 
+    @property
+    def api_env(self) -> str:
+        env = (self.settings.yengapay_environment or "production").strip().lower()
+        return "test" if env in {"staging", "sandbox", "test"} else "prod"
+
     def _headers(self) -> dict[str, str]:
         return {
             "x-api-key": self.settings.yengapay_api_key,
@@ -125,6 +132,7 @@ class YengapayClient:
         payload = {
             "paymentAmount": float(amount_xof),
             "reference": reference,
+            "apiEnv": self.api_env,
             "articles": articles,
         }
         try:

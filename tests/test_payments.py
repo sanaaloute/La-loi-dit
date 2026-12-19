@@ -277,3 +277,4 @@ def test_status_live_reconcile_after_missed_webhook(client, monkeypatch):
     status = client.get(f"/api/v1/payments/{data['payment_id']}/status", headers=headers).json()
     assert status["status"] == "paid"
     assert status["current_tier"] == "cabinet"
+
