@@ -1218,15 +1218,11 @@ export async function listProcedures(token?: string | null): Promise<ProceduresR
 
 /** Transcribe one audio file to text via the backend's cloud STT model. */
 export async function transcribeAudioFile(
-  file: { uri: string; name?: string },
+  file: { uri: string },
   token?: string | null,
 ): Promise<string> {
   const form = new FormData();
-  form.append("file", {
-    uri: file.uri,
-    name: file.name ?? "dictation.m4a",
-    type: "audio/mp4",
-  } as unknown as Blob);
+  form.append("file", new File(file.uri) as unknown as Blob);
   const res = await apiFetch("/stt/transcribe", { method: "POST", token, body: form, timeoutMs: 125_000 });
   if (!res.ok) {
     const detail = await safeDetail(res);
