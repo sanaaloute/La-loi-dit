@@ -13,7 +13,6 @@ import {
   Scale,
   Search,
   Send,
-  Sparkles,
   Trash2,
   UploadCloud,
   X,
@@ -930,8 +929,7 @@ function DossiersContent() {
                 <LoadingState label="Chargement de vos dossiers…" />
               ) : dossiers.length === 0 && folders.length === 0 ? (
                 <div className="rounded-2xl border border-gray-200 bg-white p-10 text-center shadow-panel">
-                  <Sparkles className="mx-auto h-8 w-8 text-gold" />
-                  <p className="mt-3 text-sm font-medium text-gray-700">Aucun dossier pour le moment</p>
+                  <p className="text-sm font-medium text-gray-700">Aucun dossier pour le moment</p>
                   <p className="mx-auto mt-1 max-w-md text-xs text-gray-500">
                     Créez un dossier pour votre affaire, déposez contrats, décisions de justice ou
                     courriers : Yawoto les lit et les analyse à la lumière de la loi.
