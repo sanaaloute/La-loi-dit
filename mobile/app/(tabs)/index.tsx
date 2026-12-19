@@ -162,7 +162,14 @@ export default function ChatScreen() {
 
   useSpeechRecognitionEvent("start", () => setDictating(true));
   useSpeechRecognitionEvent("end", () => setDictating(false));
-  useSpeechRecognitionEvent("error", () => setDictating(false));
+  useSpeechRecognitionEvent("error", (event) => {
+    setDictating(false);
+    const code = (event as { code?: string; message?: string }).code ?? "unknown";
+    setAttachNotice({
+      text: `La dictée a échoué (${code}). Vérifiez que la reconnaissance vocale est disponible sur cet appareil.`,
+      upsell: false,
+    });
+  });
   useSpeechRecognitionEvent("result", (event) => {
     const transcript = event.results[0]?.transcript ?? "";
     const base = dictationBaseRef.current;
@@ -192,12 +199,26 @@ export default function ChatScreen() {
       setAttachNotice({ text: "Autorisez le micro pour dicter votre question.", upsell: false });
       return;
     }
+    if (!ExpoSpeechRecognitionModule.isRecognitionAvailable()) {
+      setAttachNotice({
+        text: "La reconnaissance vocale n'est pas disponible sur cet appareil (service de reconnaissance absent ou langue non installée).",
+        upsell: false,
+      });
+      return;
+    }
     dictationBaseRef.current = inputRef.current;
-    ExpoSpeechRecognitionModule.start({
-      lang: "fr-FR",
-      interimResults: true,
-      continuous: true,
-    });
+    try {
+      ExpoSpeechRecognitionModule.start({
+        lang: "fr-FR",
+        interimResults: true,
+        continuous: true,
+      });
+    } catch (err) {
+      setAttachNotice({
+        text: `Impossible de démarrer la dictée : ${err instanceof Error ? err.message : String(err)}`,
+        upsell: false,
+      });
+    }
   }
 
   async function handleAttach() {
