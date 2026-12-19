@@ -157,11 +157,27 @@ export default function ChatScreen() {
   // permanently (native recognizer, offline-capable on-device models).
   const [dictating, setDictating] = useState(false);
   const dictationBaseRef = useRef("");
+  const dictationStartRef = useRef(0);
+  const dictationManualStopRef = useRef(false);
   const inputRef = useRef(input);
   inputRef.current = input;
 
   useSpeechRecognitionEvent("start", () => setDictating(true));
-  useSpeechRecognitionEvent("end", () => setDictating(false));
+  useSpeechRecognitionEvent("end", () => {
+    // Silence auto-ends the native recognizer after a few seconds. Keep
+    // listening through pauses: restart until the user stops manually or the
+    // 60-second cap is reached, instead of auto-releasing the recording.
+    const elapsed = Date.now() - dictationStartRef.current;
+    if (!dictationManualStopRef.current && elapsed < 60_000) {
+      ExpoSpeechRecognitionModule.start({
+        lang: "fr-FR",
+        interimResults: true,
+        continuous: true,
+      });
+    } else {
+      setDictating(false);
+    }
+  });
   useSpeechRecognitionEvent("error", (event) => {
     setDictating(false);
     const code = (event as { code?: string; message?: string }).code ?? "unknown";
@@ -191,6 +207,7 @@ export default function ChatScreen() {
 
   async function toggleDictation() {
     if (dictating) {
+      dictationManualStopRef.current = true;
       ExpoSpeechRecognitionModule.stop();
       return;
     }
@@ -207,6 +224,8 @@ export default function ChatScreen() {
       return;
     }
     dictationBaseRef.current = inputRef.current;
+    dictationStartRef.current = Date.now();
+    dictationManualStopRef.current = false;
     try {
       ExpoSpeechRecognitionModule.start({
         lang: "fr-FR",
