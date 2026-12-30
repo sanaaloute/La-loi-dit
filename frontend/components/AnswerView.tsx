@@ -3,7 +3,30 @@
 import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { AlertTriangle, CheckCircle2, ChevronDown, ShieldAlert, ShieldCheck } from "lucide-react";
-import type { Claim, ConfidenceBreakdown, FinalAnswer, SupportLevel } from "@/lib/api";
+import LegalReasoningCard from "@/components/LegalReasoningCard";
+import type { Claim, ConfidenceBreakdown, FinalAnswer, LegalReasoningChain, SupportLevel } from "@/lib/api";
+
+function asReasoningChain(raw: unknown): LegalReasoningChain | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Partial<LegalReasoningChain>;
+  if (!Array.isArray(obj.issues)) return null;
+  const strList = (v: unknown) =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  return {
+    method: typeof obj.method === "string" ? obj.method : "",
+    qualification: typeof obj.qualification === "string" ? obj.qualification : "",
+    competence_and_burden: typeof obj.competence_and_burden === "string" ? obj.competence_and_burden : "",
+    hierarchy_notes: strList(obj.hierarchy_notes),
+    issues: obj.issues.filter(
+      (i): i is LegalReasoningChain["issues"][number] =>
+        Boolean(i) && typeof (i as { title?: unknown }).title === "string",
+    ),
+    gaps: strList(obj.gaps),
+    next_steps: strList(obj.next_steps),
+    evidence_labels: strList(obj.evidence_labels),
+    source: typeof obj.source === "string" ? obj.source : "heuristic",
+  };
+}
 
 interface AnswerViewProps {
   answer: FinalAnswer;
@@ -206,6 +229,13 @@ export default function AnswerView({ answer }: AnswerViewProps) {
       <div className="markdown-body">
         <ReactMarkdown>{answer.answer}</ReactMarkdown>
       </div>
+
+      {(() => {
+        const chain = asReasoningChain(answer.metadata?.legal_reasoning);
+        return chain && chain.issues.length > 0 ? (
+          <LegalReasoningCard chain={chain} evidence={answer.evidence} />
+        ) : null;
+      })()}
 
       {!isUnscored && (
         <ReliabilityDetails breakdown={answer.confidence_breakdown} claims={answer.claims} />

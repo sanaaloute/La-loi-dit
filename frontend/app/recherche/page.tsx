@@ -6,7 +6,7 @@ import AppShell from "@/components/AppShell";
 import ChatWindow from "@/components/ChatWindow";
 
 /** Reads the deep-link query params (?q=, ?suggestion=, ?session=,
- * ?historique=1) in a Suspense boundary, as useSearchParams requires. */
+ * ?historique=1, ?dossier=<folderId>) in a Suspense boundary, as useSearchParams requires. */
 function RechercheInner() {
   const params = useSearchParams();
   return (
@@ -15,6 +15,7 @@ function RechercheInner() {
       suggestion={params.get("suggestion")}
       sessionParam={params.get("session")}
       openHistory={params.get("historique") === "1"}
+      folderId={params.get("dossier")}
     />
   );
 }

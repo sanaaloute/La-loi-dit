@@ -5,6 +5,7 @@ import type { FinalAnswer } from "../lib/api";
 import type { ThemeColors } from "../theme";
 import { useTheme } from "../theme-context";
 import Markdown from "./Markdown";
+import LegalReasoningCard, { asReasoningChain } from "./LegalReasoningCard";
 
 function ConfidenceBadge({ confidence }: { confidence: number }) {
   const { colors } = useTheme();
@@ -78,6 +79,11 @@ export default function AnswerView({ answer }: AnswerViewProps) {
       )}
 
       <Markdown>{answer.answer}</Markdown>
+
+      {(() => {
+        const chain = asReasoningChain(answer.metadata?.legal_reasoning);
+        return chain ? <LegalReasoningCard chain={chain} evidence={answer.evidence} /> : null;
+      })()}
 
       {/* Generic AI disclaimer on every answer: the pipeline only surfaces
           what it could verify, so unverified affirmations are not listed —

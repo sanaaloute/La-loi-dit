@@ -11,13 +11,17 @@ import {
   FileCode,
   FilePenLine,
   FileText,
+  FileWarning,
   Loader2,
   Search,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
 } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import CitationPanel from "@/components/CitationPanel";
+import CiteCheckPanel from "@/components/CiteCheckPanel";
+import GlobalTriagePanel from "@/components/GlobalTriagePanel";
 import ErrorCard from "@/components/ui/ErrorCard";
 import GatePanel from "@/components/ui/GatePanel";
 import LoadingState from "@/components/ui/LoadingState";
@@ -103,7 +107,22 @@ function FieldInput({
 
 export default function RedactionPage() {
   const [token] = useAuthToken();
+  const [mode, setMode] = useState<"draft" | "citecheck" | "triage">("draft");
   const [templates, setTemplates] = useState<DraftTemplate[] | null>(null);
+
+  useEffect(() => {
+    try {
+      const m = new URLSearchParams(window.location.search).get("mode");
+      if (m === "citecheck" || m === "triage") setMode(m);
+    } catch {}
+  }, []);
+
+  function switchMode(next: "draft" | "citecheck" | "triage") {
+    setMode(next);
+    try {
+      window.history.replaceState(null, "", next === "draft" ? "/redaction" : `/redaction?mode=${next}`);
+    } catch {}
+  }
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [step, setStep] = useState<Step>("templates");
@@ -218,7 +237,47 @@ export default function RedactionPage() {
     <AppShell>
       {!token ? (
         <GatePanel body="La rédaction de documents nécessite un compte. Connectez-vous depuis l'icône de compte en haut à droite." />
-      ) : loadError ? (
+      ) : (
+        <div className="mx-auto max-w-4xl space-y-6">
+          <header>
+            <h1 className="flex items-center gap-2.5 font-serif text-2xl font-bold text-gray-900 sm:text-3xl">
+              <FilePenLine className="h-7 w-7 text-gold" />
+              Atelier juridique
+            </h1>
+            <p className="mt-1 text-sm text-gray-500">
+              Rédiger des documents sourcés, vérifier chaque citation avant dépôt, ou comprendre un acte que vous avez reçu.
+            </p>
+          </header>
+
+          <div className="flex flex-wrap gap-1.5 border-b border-gray-200">
+            {(
+              [
+                { key: "draft", label: "Rédiger un document", icon: FilePenLine },
+                { key: "citecheck", label: "Cite Check & Citator", icon: ShieldCheck },
+                { key: "triage", label: "Analyser un acte reçu", icon: FileWarning },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => switchMode(t.key)}
+                className={`-mb-px flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
+                  mode === t.key
+                    ? "border-accent text-accent"
+                    : "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-900"
+                }`}
+              >
+                <t.icon className="h-4 w-4" />
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {mode === "citecheck" ? (
+            <CiteCheckPanel />
+          ) : mode === "triage" ? (
+            <GlobalTriagePanel token={token} />
+          ) : loadError ? (
         <ErrorCard message={loadError}>
           <button
             type="button"
@@ -233,10 +292,10 @@ export default function RedactionPage() {
       ) : step === "templates" ? (
           <div className="mx-auto max-w-4xl">
             <header className="mb-6">
-              <h1 className="flex items-center gap-2.5 font-serif text-2xl font-bold text-gray-900 sm:text-3xl">
-                <FilePenLine className="h-7 w-7 text-gold" />
-                Rédaction assistée
-              </h1>
+              <h2 className="flex items-center gap-2.5 font-serif text-xl font-bold text-gray-900">
+                <FilePenLine className="h-5 w-5 text-gold" />
+                Rédaction assistée — modèles vérifiés
+              </h2>
               <p className="mt-1 text-sm text-gray-500">
                 Le document est généré à partir de vos réponses et de sources vérifiées.
               </p>
@@ -470,6 +529,8 @@ export default function RedactionPage() {
             )}
           </div>
         ) : null}
+        </div>
+      )}
     </AppShell>
   );
 }

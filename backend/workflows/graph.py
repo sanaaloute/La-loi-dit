@@ -175,6 +175,8 @@ def build_graph(ctx: AppContext):
     def _fast_lane_eligible(state: GraphState) -> bool:
         if not settings.fast_lane_enabled:
             return False
+        if state.get("case_id") or state.get("case_memory_text"):
+            return False  # case-linked turns always run the structured reasoning chain
         plan = state.get("plan")
         if plan is None or plan.question_type not in _FAST_LANE_TYPES:
             return False
@@ -319,8 +321,32 @@ async def run_query(graph, ctx: AppContext, state: GraphState, *, config: Option
                 llm=ctx.llm,
                 user_id=final_state.get("user_id", "anonymous"),
             )
+            from backend.memory.personal_facts import extract_and_store_user_facts
+
+            user_text = final_state.get("original_query") or final_state["query"]
+            await extract_and_store_user_facts(
+                ctx.memory,
+                ctx.llm,
+                final_state.get("user_id", "anonymous"),
+                user_text,
+                final_state["session_id"],
+            )
         except Exception:
             pass  # memory persistence must never break the answer path
+
+        # Linked case memory: persist user-stated case facts across sessions.
+        if final_state.get("case_id") and final_state.get("user_id", "anonymous") != "anonymous":
+            try:
+                from backend.legal_intel.case_memory import absorb_chat_turn_into_case_memory
+
+                await absorb_chat_turn_into_case_memory(
+                    ctx,
+                    final_state["user_id"],
+                    final_state["case_id"],
+                    final_state.get("original_query") or final_state["query"],
+                )
+            except Exception:
+                pass
 
     return ChatResponse(
         session_id=final_state["session_id"],

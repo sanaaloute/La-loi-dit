@@ -557,6 +557,24 @@ async def _answer_from_documents(
     )
 
 
+async def _sync_case_memory_deterministic(ctx: AppContext, user_id: str, folder_id: str) -> None:
+    """Best-effort background refresh of case memory (no LLM call, never raises)."""
+    try:
+        from backend.legal_intel.case_memory import build_or_refresh_case_memory
+
+        store = _user_store(ctx)
+        folder = await store.get_folder(user_id, folder_id)
+        if folder is None:
+            return
+        all_docs = await store.list_dossiers(user_id, folder_id)
+        docs = [d for d in all_docs if d.get("status") == "ready"]
+        texts = {d["id"]: _dossier_text(ctx, user_id, d["id"]) for d in docs}
+        docs = [d for d in docs if texts.get(d["id"], "").strip()]
+        await build_or_refresh_case_memory(ctx, user_id, folder, docs, texts, llm=None, force=True)
+    except Exception:
+        logger.info("background case memory sync failed", extra={"folder_id": folder_id}, exc_info=True)
+
+
 async def _answer_case(
     ctx: AppContext,
     graph,
@@ -567,9 +585,15 @@ async def _answer_case(
     question: str,
 ) -> FolderAnalyzeOut:
     """Case analysis: case brief + question through the legal corpus pipeline."""
+    from backend.legal_intel.case_memory import (
+        absorb_chat_turn_into_case_memory,
+        build_or_refresh_case_memory,
+        format_case_memory_block,
+    )
     from backend.workflows.graph import GRAPH_RECURSION_LIMIT, initial_state
 
     brief, truncated = await _build_case_brief(ctx, user, folder, docs, texts)
+    memory = await build_or_refresh_case_memory(ctx, user.user_id, folder, docs, texts, llm=None)
     query = (
         f"{question.strip()}\n\n"
         f"--- FICHE DE CAS (documents du dossier « {folder['name']} » fournis par l'utilisateur) ---\n"
@@ -577,8 +601,14 @@ async def _answer_case(
         f"--- FIN DE LA FICHE DE CAS ---"
     )
     state = initial_state(query, user_id=user.user_id, language="fr")
+    state["case_id"] = folder["id"]
+    state["case_memory_text"] = format_case_memory_block(memory, max_chars=4200)
     final_state = await graph.ainvoke(state, config={"recursion_limit": GRAPH_RECURSION_LIMIT})
     answer = final_state["final_answer"]
+    try:
+        await absorb_chat_turn_into_case_memory(ctx, user.user_id, folder["id"], question)
+    except Exception:
+        pass
     return FolderAnalyzeOut(
         answer=answer.answer,
         mode="case",
@@ -758,6 +788,8 @@ async def upload_dossier(
         "dossier uploaded",
         extra={"dossier_id": row["id"], "user": user.sub, "status": row["status"], "folder_id": folder},
     )
+    if folder and row.get("status") == "ready":
+        asyncio.create_task(_sync_case_memory_deterministic(ctx, user.user_id, folder))
     return DossierOut(**row)
 
 
@@ -813,6 +845,11 @@ async def move_dossier(
     updated = await store.update_dossier_folder(user.user_id, dossier_id, payload.folder_id)
     if not updated:
         raise HTTPException(status_code=503, detail="user store unavailable")
+    old_folder = dossier.get("folder_id") or ""
+    if old_folder and old_folder != payload.folder_id:
+        asyncio.create_task(_sync_case_memory_deterministic(ctx, user.user_id, old_folder))
+    if payload.folder_id and dossier.get("status") == "ready":
+        asyncio.create_task(_sync_case_memory_deterministic(ctx, user.user_id, payload.folder_id))
     return DossierOut(**{**dossier, "folder_id": payload.folder_id})
 
 
@@ -826,10 +863,14 @@ async def delete_dossier(
     if not user.user_id:
         raise HTTPException(status_code=400, detail="registered account required")
     ctx = get_ctx(request)
+    row_before = await _owned_dossier(ctx, user, dossier_id)
     deleted = await _user_store(ctx).delete_dossier(user.user_id, dossier_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Dossier introuvable.")
     shutil.rmtree(_dossier_dir(ctx, user.user_id, dossier_id), ignore_errors=True)
+    old_folder = row_before.get("folder_id") or ""
+    if old_folder:
+        asyncio.create_task(_sync_case_memory_deterministic(ctx, user.user_id, old_folder))
     return Response(status_code=204)
 
 

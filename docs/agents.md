@@ -141,7 +141,20 @@ after the question and the evidence, in a "do not repeat" frame.
 MemGPT-style recall: pulls up to 5 relevant long-term semantic memories and
 summaries (`ctx.memory.recall(user_id, query)`) plus the user's preferences
 (`get_preferences`). These shape retrieval and the tone/language of the
-answer.
+answer. `format_memory_sections` distinguishes durable user-stated facts
+(`kind="semantic"`, never presented as proven by a document) from session
+summaries. After a turn completes, `backend/memory/personal_facts.py`
+(`extract_and_store_user_facts`, called from `run_query` and SSE persistence)
+writes new, non-duplicate durable facts explicitly stated by the user
+(every candidate verified verbatim against the user's own message), and
+`/auth/me/memories` supports individual and full deletion.
+
+When a chat turn carries `folder_id` (`chat.py::_attach_case_context`, owner-checked
+and cache-bypassed), `state["case_id"]` and `state["case_memory_text"]` are set
+and the folder's documents enter `state["evidence"]` as `UPLOADED_DOCUMENT`
+case facts; `case_memory` (`backend/legal_intel/case_memory.py`) persists per
+folder in the `case_memories` table and absorbs user-stated case facts as
+`status="allegue"`, `origin="chat"` after the answer completes.
 
 ## retrieval_branch / retrieval_merge (`backend/agents/retrieval_node.py`)
 
@@ -182,6 +195,16 @@ thin (≤ `reasoning_retry_max_evidence` chunks) or coverage is below
 `coverage_retry_threshold`, so a well-covered question never pays a double
 retrieval pass. With no usable evidence it states that
 explicitly instead of guessing (grounded answer policy).
+
+`reasoning_agent` also produces `state["legal_reasoning"]` (a serialized
+`LegalReasoningChain`, `backend/legal_intel/reasoning.py`): on non-mock
+providers it replaces the legacy prose call with one structured IRAC /
+subsomption JSON call whose `rule_indices` are validated against
+`ranked_evidence` (and fills `reasoning_notes` with its digest for
+`reflection_agent`); on mock it runs the legacy flow unchanged plus the
+deterministic heuristic chain. `response_generator` also attaches a heuristic
+chain in `_parse_final` when reasoning was skipped (fast lane), so every
+retrieval answer exposes `answer.metadata["legal_reasoning"]`.
 
 ## reflection (`backend/agents/reflection_agent.py`)
 
@@ -263,6 +286,17 @@ are ignored — that section exists to declare gaps, so following the format is
 not punished. The detection is phrase-based, accent-insensitive
 (`abstention_detected` / `abstention_partial` in `FinalAnswer.metadata`), and
 abstaining answers are excluded from the answer cache.
+
+
+User-message composition adds (after the unchanged `Preuves:` excerpt block,
+with no lines starting with `[n]` so mock excerpt parsing is untouched) the
+deterministic calculation lines, optional case-memory block (explicitly marked
+non-citable as `[n]`), the formatted `legal_reasoning` plan (explicitly marked
+as guidance, not a source), and a persona style directive from
+`user_preferences.persona` (`citoyen` → plain language + « Concrètement, que
+faire maintenant ? », `juriste`/`etudiant` → moyens, conditions, subsomption and
+contre-arguments) — all keeping `[n]` citation rules on legal statements.
+Linked-case turns (`case_id`/`case_memory_text`) never take the fast lane.
 
 ## output_guardrail (`backend/agents/output_guardrail.py`)
 

@@ -73,9 +73,17 @@ def format_memory_sections(state: Any, *, max_entry_chars: int) -> str:
         ]
         sections.append("Conversation précédente:\n" + "\n".join(lines))
     memories = [m for m in state.get("memories", []) if m.get("content", "").strip()]
-    if memories:
-        lines = [f"- {m['content'][:max_entry_chars]}" for m in memories]
-        sections.append("Souvenirs pertinents (mémoire long terme):\n" + "\n".join(lines))
+    semantic = [m for m in memories if m.get("kind") == "semantic"]
+    summaries = [m for m in memories if m.get("kind") != "semantic"]
+    if semantic:
+        lines = [f"- {m['content'][:max_entry_chars]}" for m in semantic]
+        sections.append(
+            "Souvenirs pertinents (mémoire long terme — éléments déjà déclarés par l'utilisateur, "
+            "à ne pas présenter comme prouvés par une pièce):\n" + "\n".join(lines)
+        )
+    if summaries:
+        lines = [f"- {m['content'][:max_entry_chars]}" for m in summaries]
+        sections.append("Souvenirs pertinents (résumés de conversations antérieures — orientation):\n" + "\n".join(lines))
     return "\n\n".join(sections)
 
 

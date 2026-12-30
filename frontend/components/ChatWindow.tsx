@@ -8,6 +8,7 @@ import {
   Brain,
   ChevronRight,
   FileSearch,
+  FolderOpen,
   History,
   Loader2,
   Mic,
@@ -37,6 +38,7 @@ import {
   getRunStatus,
   getSession,
   getSessionId,
+  listFolders,
   PIPELINE_NODES,
   setSessionId,
   streamChat,
@@ -44,6 +46,7 @@ import {
   uploadChatAttachment,
   type ChatResponse,
   type ChatSessionDetail,
+  type DossierFolder,
   type StreamEvent,
 } from "@/lib/api";
 import { PERSONA_CHANGED_EVENT, readPersona, type PersonaKey } from "@/lib/persona";
@@ -302,6 +305,8 @@ interface ChatWindowProps {
   suggestion?: string | null;
   sessionParam?: string | null;
   openHistory?: boolean;
+  /** Case folder linked to the chat (persistent case memory + documents). */
+  folderId?: string | null;
 }
 
 export default function ChatWindow({
@@ -309,6 +314,7 @@ export default function ChatWindow({
   suggestion = null,
   sessionParam = null,
   openHistory = false,
+  folderId = null,
 }: ChatWindowProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -327,6 +333,29 @@ export default function ChatWindow({
   const [historyLoading, setHistoryLoading] = useState(false);
   // Onboarding persona: picks the starter questions of the empty screen.
   const [persona, setPersona] = useState<PersonaKey | null>(null);
+  // Case folder linked to the conversation (injects persistent case memory).
+  const [linkedFolderId, setLinkedFolderId] = useState<string | null>(folderId ?? null);
+  const [linkedFolders, setLinkedFolders] = useState<DossierFolder[]>([]);
+
+  useEffect(() => {
+    if (folderId) setLinkedFolderId(folderId);
+  }, [folderId]);
+
+  useEffect(() => {
+    if (!token) {
+      setLinkedFolders([]);
+      return;
+    }
+    let cancelled = false;
+    listFolders(token)
+      .then((rows) => {
+        if (!cancelled) setLinkedFolders(rows);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
   const bottomRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   // Auto-scroll pinning: the stream is followed only while the user stays near
@@ -908,6 +937,7 @@ export default function ChatWindow({
       ...(readyAttachments.length
         ? { attachment_ids: readyAttachments.map((a) => a.id as string) }
         : {}),
+      ...(linkedFolderId ? { folder_id: linkedFolderId } : {}),
     };
     const sendStart = Date.now();
     inFlightRef.current = { sid, sendStart, query };
@@ -1046,7 +1076,7 @@ export default function ChatWindow({
       inFlightRef.current = null;
       setBusy(false);
     }
-  }, [input, busy, sessionId, token, attachments, markNodeDone, markNodeRunning, acceptResponse, appendDelta, appendReasoning, resetDelta, discardStreamingMessage, attemptRecovery, failWith, quotaReached, interrupted]);
+  }, [input, busy, sessionId, token, attachments, linkedFolderId, markNodeDone, markNodeRunning, acceptResponse, appendDelta, appendReasoning, resetDelta, discardStreamingMessage, attemptRecovery, failWith, quotaReached, interrupted]);
 
   function newConversation() {
     setMessages([]);
@@ -1202,6 +1232,38 @@ export default function ChatWindow({
           )}
         </p>
       )}
+      {token && linkedFolders.length > 0 && (
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+          <label className="flex flex-wrap items-center gap-2 rounded-xl border border-accent/20 bg-accent-light/50 px-3 py-1.5">
+            <FolderOpen className="h-3.5 w-3.5 text-accent" />
+            <span className="text-[11px] font-medium text-gray-600">Dossier associé :</span>
+            <select
+              value={linkedFolderId ?? ""}
+              onChange={(e) => setLinkedFolderId(e.target.value || null)}
+              aria-label="Associer cette conversation à un dossier"
+              className="max-w-[220px] truncate bg-transparent text-xs font-semibold text-accent focus:outline-none"
+            >
+              <option value="">Aucun (recherche juridique générale)</option>
+              {linkedFolders.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {linkedFolderId && (
+            <span className="text-[11px] text-gray-500">
+              Mémoire du dossier &amp; pièces prises en compte ·{" "}
+              <a
+                href={`/dossiers?folder=${encodeURIComponent(linkedFolderId)}`}
+                className="font-medium text-accent hover:underline"
+              >
+                ouvrir le dossier
+              </a>
+            </span>
+          )}
+        </div>
+      )}
       <div className="flex items-center gap-2 rounded-2xl border border-gray-200 bg-white p-2 shadow-lg">
       <div className="flex shrink-0 items-center gap-1">
         <button
@@ -1338,8 +1400,9 @@ export default function ChatWindow({
                   Le droit, cité à la source.
                 </h2>
                 <p className="mb-8 max-w-lg text-sm leading-relaxed text-gray-500 sm:text-base">
-                  Posez vos questions en français. Yawoto répond à partir des lois et textes
-                  officiels du Burkina Faso, avec des citations vérifiables à chaque réponse.
+                  Posez vos questions en français. Yawoto structure un raisonnement juridique
+                  vérifiable à partir des lois officielles du Burkina Faso et de l'OHADA — et peut
+                  mobiliser la mémoire persistante et les pièces d'un de vos dossiers.
                 </p>
                 <div className="grid w-full gap-3 sm:grid-cols-3">
                   {suggestions.map((s) => (

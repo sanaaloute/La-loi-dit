@@ -92,7 +92,9 @@ flowchart TB
 | Core | `backend/core/` | Shared models (`models.py`), constants, config, `AppContext` wiring, ports, LLM client, cache, embeddings |
 | Retrieval | `backend/retrieval/` | Parallel workers, RRF fusion, dedup, rerank |
 | Vector store | `backend/vectorstore/` | Milvus adapter with in-memory fallback (`VectorStoreProtocol`) |
-| Memory | `backend/memory/` | Buffer, summaries, semantic memory, preferences (`MemoryStoreProtocol`) |
+| Memory | `backend/memory/` | Buffer, summaries, semantic memory, preferences (`MemoryStoreProtocol`); `personal_facts.py` writes quote-verified durable user facts after turns |
+| Legal intelligence | `backend/legal_intel/` | Structured IRAC reasoning chains (`reasoning.py`), Cite Check & Citator (`citator.py`), persistent quote-verified case memory (`case_memory.py`), lawyer/citizen case-prep & hearing simulation (`case_prep.py`), pure grounding primitives (`grounding.py`) |
+| Case-prep API | `backend/api/routers/case_prep.py` | Owner-scoped folder memory/strategy/matrix/kit/triage/simulation endpoints plus global `/legal-intel` Cite Check, Citator, triage and deadline calculator |
 | Guardrails | `backend/guardrails/` | Prompt-injection/jailbreak detection, unsafe-advice checks |
 | Ingestion | `backend/ingestion/` | Parse → clean → chunk → embed → index |
 | Security | `backend/security/` | JWT, RBAC roles (`admin`, `legal_expert`, `user`, `viewer`), rate limiting |
@@ -136,6 +138,20 @@ credentials.
   resolved to a real retrieved chunk; rejected citations are removed and
   recorded as warnings.
 - With insufficient evidence, agents say so explicitly instead of guessing.
+- Every retrieval answer also carries an auditable `LegalReasoningChain` in
+  `answer.metadata["legal_reasoning"]` (qualification, per-issue `rule_indices`
+  into `answer.evidence`, subsumption, opposing arguments & rebuttals,
+  qualitative risk — never fake win percentages — hierarchy/lifecycle notes,
+  gaps and next steps). `reasoning_agent` builds an LLM chain on non-mock
+  providers and a heuristic one on mock; fast-lane answers and reasoning skips
+  get a deterministic heuristic chain from `response_generator._parse_final`.
+- Case-linked turns (`ChatRequest.folder_id`, owner-checked, cache bypassed)
+  inject the folder's persistent `CaseMemory` and its documents as
+  `UPLOADED_DOCUMENT` case-fact evidence, skip the fast lane, and absorb
+  user-stated facts back into case memory (`status="allegue"`, `origin="chat"`).
+  Case memory items extracted by an LLM are admitted only if `source_quote`
+  verifies verbatim in a real document, and calendar deadlines are always
+  recomputed by `compute_deadline`, never by LLM arithmetic.
 - The answerability gate (`backend/agents/answerability.py`) detects declared
   non-answers in the draft: one corrective retry fires when the evidence
   actually covers the question; otherwise confidence is capped at 0.40 (flat

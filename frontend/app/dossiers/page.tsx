@@ -6,6 +6,7 @@ import ReactMarkdown from "react-markdown";
 import {
   ArrowLeft,
   BookMarked,
+  Brain,
   FileText,
   FolderOpen,
   FolderPlus,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import BookmarksPanel from "@/components/BookmarksPanel";
+import CaseWorkspace, { type WorkspaceTab } from "@/components/case-prep/CaseWorkspace";
 import ErrorCard from "@/components/ui/ErrorCard";
 import GatePanel from "@/components/ui/GatePanel";
 import LoadingState from "@/components/ui/LoadingState";
@@ -78,6 +80,10 @@ function DossiersContent() {
   const fileInput = useRef<HTMLInputElement>(null);
 
   const [selectedFolder, setSelectedFolder] = useState<DossierFolder | null>(null);
+  const [folderView, setFolderView] = useState<"pilotage" | "pieces">("pilotage");
+  const [wsInitialTab, setWsInitialTab] = useState<WorkspaceTab>("memoire");
+  const [wsInitialHearingTool, setWsInitialHearingTool] = useState<"kit" | "sim" | "triage">("kit");
+  const autoOpenedFolderRef = useRef<string | null>(null);
   const [selected, setSelected] = useState<Dossier | null>(null);
   const [creating, setCreating] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
@@ -115,6 +121,17 @@ function DossiersContent() {
     if (!token) return;
     refresh();
   }, [token, refresh]);
+
+  useEffect(() => {
+    const fp = searchParams.get("folder");
+    if (!fp || !folders || selectedFolder || autoOpenedFolderRef.current === fp) return;
+    const target = folders.find((f) => f.id === fp);
+    if (target) {
+      autoOpenedFolderRef.current = fp;
+      openFolder(target);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [folders, searchParams, selectedFolder]);
 
   async function handleFiles(files: FileList | null) {
     if (!files || !token || uploading) return;
@@ -236,6 +253,20 @@ function DossiersContent() {
     setQuestion("");
     setAskError(null);
     setUploadError(null);
+    const view = searchParams.get("view");
+    if (view === "triage") {
+      setWsInitialTab("audience");
+      setWsInitialHearingTool("triage");
+      setFolderView("pilotage");
+    } else if (view === "citecheck") {
+      setWsInitialTab("citecheck");
+      setWsInitialHearingTool("kit");
+      setFolderView("pilotage");
+    } else {
+      setWsInitialTab("memoire");
+      setWsInitialHearingTool("kit");
+      setFolderView(folder.document_count === 0 ? "pieces" : "pilotage");
+    }
   }
 
   async function ask() {
@@ -599,9 +630,9 @@ function DossiersContent() {
               </div>
             </div>
           ) : selectedFolder ? (
-            /* -------- Folder detail: case analysis -------- */
+            /* -------- Folder detail: litigation workspace + documents -------- */
             <div>
-              <div className="mb-4 flex items-center justify-between gap-3">
+              <div className="no-print mb-4 flex items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={() => setSelectedFolder(null)}
@@ -625,21 +656,59 @@ function DossiersContent() {
                 </button>
               </div>
 
-              <div className="mb-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-panel">
-                <div className="flex items-start gap-3">
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gold-light">
-                    <FolderOpen className="h-5 w-5 text-gold" />
-                  </span>
-                  <div className="min-w-0">
-                    <h2 className="text-base font-semibold text-gray-900">{selectedFolder.name}</h2>
-                    <p className="mt-0.5 text-xs text-gray-500">
-                      {folderDocs.length} document{folderDocs.length > 1 ? "s" : ""} · créé le{" "}
-                      {formatLongDate(selectedFolder.created_at)}
-                    </p>
+              <div className="no-print mb-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-panel">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gold-light">
+                      <FolderOpen className="h-5 w-5 text-gold" />
+                    </span>
+                    <div className="min-w-0">
+                      <h2 className="font-serif text-lg font-bold text-gray-900">{selectedFolder.name}</h2>
+                      {selectedFolder.description && (
+                        <p className="mt-0.5 max-w-2xl text-xs text-gray-600">{selectedFolder.description}</p>
+                      )}
+                      <p className="mt-0.5 text-xs text-gray-500">
+                        {folderDocs.length} document{folderDocs.length > 1 ? "s" : ""} · créé le{" "}
+                        {formatLongDate(selectedFolder.created_at)}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex rounded-xl border border-gray-200 bg-gray-50 p-1 text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setFolderView("pilotage")}
+                      className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-colors ${
+                        folderView === "pilotage" ? "bg-accent text-white shadow-sm" : "text-gray-600 hover:text-gray-900"
+                      }`}
+                    >
+                      <Brain className="h-3.5 w-3.5" /> Pilotage de l'affaire
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFolderView("pieces")}
+                      className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-colors ${
+                        folderView === "pieces" ? "bg-accent text-white shadow-sm" : "text-gray-600 hover:text-gray-900"
+                      }`}
+                    >
+                      <FileText className="h-3.5 w-3.5" /> Pièces &amp; analyse ({folderDocs.length})
+                    </button>
                   </div>
                 </div>
               </div>
 
+              {folderView === "pilotage" ? (
+                <CaseWorkspace
+                  key={`${selectedFolder.id}-${wsInitialTab}-${wsInitialHearingTool}`}
+                  folder={selectedFolder}
+                  token={token}
+                  docs={folderDocs}
+                  onSwitchToPieces={() => setFolderView("pieces")}
+                  onDocumentsChanged={refresh}
+                  initialTab={wsInitialTab}
+                  initialHearingTool={wsInitialHearingTool}
+                />
+              ) : (
+              <>
               {dropzone}
               {uploadError && (
                 <p className="mb-4 rounded-lg border border-red-700/30 bg-red-700/10 px-3 py-2 text-xs text-red-700">
@@ -766,6 +835,8 @@ function DossiersContent() {
                   </p>
                 )}
               </div>
+              </>
+              )}
             </div>
           ) : (
             /* -------- Home: folder cards with search/filter + "Nouveau dossier" -------- */

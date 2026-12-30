@@ -142,16 +142,16 @@ export default function AppShell({ children, fill = false }: AppShellProps) {
         className={`flex items-center gap-3 pb-5 pt-5 ${isCollapsed ? "justify-center px-2" : "px-5"}`}
         title="Yawoto — accueil"
       >
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gold/15">
-          <Logo className="h-6 w-6 text-gold" />
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gold-bright/15 ring-1 ring-gold-bright/25">
+          <Logo className="h-7 w-7 text-gold-bright" />
         </span>
         {!isCollapsed && (
           <span className="min-w-0">
-            <span className="block font-serif text-xl font-bold leading-tight text-paper">
+            <span className="block font-serif text-xl font-bold leading-tight tracking-tight text-paper">
               Yawoto
             </span>
             <span className="block text-[11px] leading-tight text-sidebar-text">
-              Votre assistant juridique au Burkina Faso
+              Droit, preuves &amp; défense au Burkina Faso
             </span>
           </span>
         )}
@@ -175,7 +175,10 @@ export default function AppShell({ children, fill = false }: AppShellProps) {
                 active ? "bg-paper/10 text-paper" : "text-sidebar-text hover:bg-paper/5 hover:text-paper"
               }`}
             >
-              <item.icon className="h-[18px] w-[18px] shrink-0" />
+              {active && !isCollapsed && (
+                <span className="absolute bottom-2 left-0 top-2 w-1 rounded-r-full bg-gold-bright" aria-hidden="true" />
+              )}
+              <item.icon className={`h-[18px] w-[18px] shrink-0 ${active ? "text-gold-bright" : ""}`} />
               {!isCollapsed && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
               {item.href === "/explorer" && veilleCount > 0 && (
                 isCollapsed ? (
@@ -224,7 +227,7 @@ export default function AppShell({ children, fill = false }: AppShellProps) {
                 <p className="mt-0.5 truncate text-[11px] text-sidebar-text">{profile.email}</p>
               )}
               {profile?.role && (
-                <span className="mt-1.5 inline-block rounded-full bg-gold/15 px-2 py-0.5 text-[10px] font-medium text-gold">
+                <span className="mt-1.5 inline-block rounded-full bg-gold-bright/15 px-2 py-0.5 text-[10px] font-medium text-gold-bright">
                   {profile.role}
                 </span>
               )}

@@ -411,6 +411,81 @@ async def _attachment_chunks(
     return attachment_chunks(rows)
 
 
+async def _attach_case_context(
+    ctx: Any,
+    payload: ChatRequest,
+    user: TokenPayload,
+    state: GraphState,
+) -> None:
+    """Attach a case folder's persistent memory and documents to a chat run.
+
+    Ownership-checked (foreign or unknown folder_id -> 404). Case memory and
+    user documents enter as case FACTS (UPLOADED_DOCUMENT chunks), never as
+    legal authority; the shared answer cache is bypassed by callers.
+    """
+    folder_id = (payload.folder_id or "").strip()
+    if not folder_id:
+        return
+    if not user.user_id or ctx.user_store is None:
+        raise HTTPException(status_code=400, detail="Associer un dossier nécessite un compte connecté.")
+    folder = await ctx.user_store.get_folder(user.user_id, folder_id)
+    if folder is None:
+        raise HTTPException(status_code=404, detail="Dossier introuvable.")
+
+    from backend.api.routers.dossiers import _dossier_text
+    from backend.core.attachments import MAX_INJECTED_CHARS_PER_DOC
+    from backend.core.models import AuthorityLevel, EvidenceChunk, SearchKind
+    from backend.legal_intel.case_memory import (
+        build_or_refresh_case_memory,
+        document_fingerprint,
+        format_case_memory_block,
+        load_case_memory,
+    )
+
+    all_docs = await ctx.user_store.list_dossiers(user.user_id, folder_id)
+    docs: list[dict[str, Any]] = []
+    texts: dict[str, str] = {}
+    for d in all_docs:
+        if d.get("status") != "ready":
+            continue
+        t = _dossier_text(ctx, user.user_id, d["id"])
+        if t.strip():
+            docs.append(d)
+            texts[d["id"]] = t
+
+    memory = await load_case_memory(ctx, user.user_id, folder_id, folder.get("name", ""))
+    fp = document_fingerprint(docs)
+    if not memory.extraction_stats.get("completed") or memory.document_fingerprint != fp:
+        memory = await build_or_refresh_case_memory(ctx, user.user_id, folder, docs, texts, llm=None, force=True)
+
+    state["case_id"] = folder_id
+    state["case_memory_text"] = format_case_memory_block(memory, max_chars=4200)
+
+    # Also inject folder documents as uploaded-document case-fact evidence so
+    # citation verification can ground factual statements about the file itself.
+    max_docs = min(len(docs), max(3, int(getattr(ctx.settings, "chat_attachment_max_files", 5) or 5)))
+    folder_chunks: list[Any] = []
+    for d in docs[:max_docs]:
+        content = texts[d["id"]][:MAX_INJECTED_CHARS_PER_DOC]
+        if len(texts[d["id"]]) > MAX_INJECTED_CHARS_PER_DOC:
+            content += "\n… [document tronqué]"
+        folder_chunks.append(
+            EvidenceChunk(
+                chunk_id=f"folderdoc-{d['id']}",
+                document_id=d["id"],
+                document_name=f"{d['name']} (pièce du dossier « {folder['name']} »)",
+                content=content,
+                source_kind=SearchKind.UPLOADED,
+                authority=AuthorityLevel.UPLOADED_DOCUMENT,
+                retrieval_score=1.0,
+                confidence=0.85,
+            )
+        )
+    existing = list(state.get("evidence", []) or [])
+    existing_ids = {c.chunk_id for c in existing}
+    state["evidence"] = [*existing, *[c for c in folder_chunks if c.chunk_id not in existing_ids]]
+
+
 def _merge_update(merged: dict[str, Any], update: dict[str, Any]) -> None:
     """Merge one serialized node update into the accumulated final state."""
     for key, value in update.items():
@@ -727,6 +802,7 @@ async def chat(
     state = _make_state(payload, _state_user_id(payload, user), attachments)
     if not await _session_allowed(ctx, payload, state["user_id"]):
         raise HTTPException(status_code=403, detail="Session inaccessible.")
+    await _attach_case_context(ctx, payload, user, state)
     await check_budget(ctx.user_store, user, settings)
     entry = resolve_model_entry(ctx, user, payload.model, query=payload.query)
     model_id = entry.id if entry is not None else ""
@@ -741,10 +817,10 @@ async def chat(
         tier=user.tier,
     )
 
-    # Answer cache: an explicit session_id means mid-conversation context,
-    # which bypasses the cache (same query, different meaning).
+    # Answer cache: an explicit session_id or linked case folder means contextual
+    # input (case memory / user documents), which must never enter shared cache.
     answer_cache = AnswerCache(ctx.cache, ctx.embedder, settings)
-    use_cache = not payload.session_id
+    use_cache = not payload.session_id and not payload.folder_id
     if use_cache:
         cached = await answer_cache.get(payload.query, model_id)
         if cached is not None:
@@ -1235,6 +1311,19 @@ async def _stream_events(
                         llm=state.get("llm"),
                         user_id=state.get("user_id", "anonymous"),
                     )
+                    from backend.memory.personal_facts import extract_and_store_user_facts
+
+                    await extract_and_store_user_facts(
+                        memory,
+                        state.get("llm"),
+                        state.get("user_id", "anonymous"),
+                        payload.query,
+                        state.get("session_id", ""),
+                    )
+                    if state.get("case_id") and state.get("user_id", "anonymous") != "anonymous" and ctx is not None:
+                        from backend.legal_intel.case_memory import absorb_chat_turn_into_case_memory
+
+                        await absorb_chat_turn_into_case_memory(ctx, state["user_id"], state["case_id"], payload.query)
                 except Exception:
                     pass  # memory persistence must never break the stream
                 if user_store is not None and meter_user_id and usage_before is not None:
@@ -1312,6 +1401,7 @@ async def chat_stream(
     model: Optional[str] = Query(None),
     scenario_date: Optional[date] = Query(None),
     attachments: Optional[str] = Query(None),
+    folder_id: Optional[str] = Query(None),
     user: TokenPayload = Depends(require_role(Role.VIEWER)),
 ) -> StreamingResponse:
     """SSE: per-node updates followed by a final event with the ChatResponse."""
@@ -1322,6 +1412,7 @@ async def chat_stream(
         model=model,
         scenario_date=scenario_date,
         attachment_ids=[a for a in (attachments or "").split(",") if a],
+        folder_id=folder_id,
     )
     ctx = get_ctx(request)
     settings = ctx.settings
@@ -1329,6 +1420,7 @@ async def chat_stream(
     state = _make_state(payload, _state_user_id(payload, user), chunks)
     if not await _session_allowed(ctx, payload, state["user_id"]):
         raise HTTPException(status_code=403, detail="Session inaccessible.")
+    await _attach_case_context(ctx, payload, user, state)
     _enforce_word_limit(query, settings)
     await check_budget(ctx.user_store, user, settings)
     entry = resolve_model_entry(ctx, user, model, query=query)
@@ -1347,7 +1439,7 @@ async def chat_stream(
     # Same cache rule as POST /chat: explicit session_id => mid-conversation,
     # bypass. A hit is replayed as a synthetic update+final event sequence.
     answer_cache = AnswerCache(ctx.cache, ctx.embedder, settings)
-    use_cache = not session_id
+    use_cache = not session_id and not payload.folder_id
     include_trace = has_role(user.role, Role.ADMIN)
     if use_cache:
         cached = await answer_cache.get(query, model_id)
@@ -1516,6 +1608,12 @@ async def ws_chat(ws: WebSocket) -> None:
         state = _make_state(
             payload, user_sub, await _attachment_chunks(ctx, payload, ws_user, settings)
         )
+        try:
+            await _attach_case_context(ctx, payload, ws_user, state)
+        except HTTPException as exc:
+            await ws.send_json({"type": "error", "detail": str(exc.detail)})
+            await ws.close(code=4404 if exc.status_code == 404 else 4403)
+            return
 
         from backend.workflows.graph import stream_query
 

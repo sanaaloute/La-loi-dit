@@ -921,3 +921,19 @@ async def erase_memories(request: Request) -> Response:
     records = await memory.list_memories(user.user_id)
     await memory.delete_memories([m.id for m in records])
     return Response(status_code=204)
+
+
+@router.delete("/me/memories/{memory_id}", status_code=204)
+async def delete_single_memory(memory_id: str, request: Request) -> Response:
+    """Delete one specific memory of the current user (owner-checked)."""
+    from backend.api.deps import require_user
+
+    user: TokenPayload = await require_user(request)
+    if not user.user_id:
+        raise HTTPException(status_code=400, detail="registered account required")
+    memory = _memory_store(request)
+    owned = await memory.list_memories(user.user_id)
+    if not any(m.id == memory_id for m in owned):
+        raise HTTPException(status_code=404, detail="Souvenir introuvable.")
+    await memory.delete_memories([memory_id])
+    return Response(status_code=204)

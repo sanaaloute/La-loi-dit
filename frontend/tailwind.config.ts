@@ -8,20 +8,16 @@ function themed(name: string) {
   return `rgb(var(${name}) / <alpha-value>)`;
 }
 
-// Restrained palette (investor-approved direction): warm cream surfaces,
-// near-black ink, ONE deep-navy accent, bronze gold as the support hue,
-// yellow confined to warnings, muted red (Tailwind red-700 = #b91c1c)
-// confined to errors/destructive actions. No gradients on surfaces. The dark
-// theme remaps the same variables in globals.css; the sidebar keeps its own
-// fixed deep-navy palette in both themes.
+// "Justice saphir & or": luminous sapphire accent for actions/links, bronze
+// gold on light surfaces and gold-bright on dark surfaces, slate neutrals for
+// crisp reading by both lawyers and citizens.
 const config: Config = {
+  darkMode: "class",
   content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
         white: themed("--c-white"),
-        // Fixed pure white for text/blocks on always-dark surfaces (sidebar,
-        // hero, veille card) — unlike `white`, it never remaps in dark mode.
         paper: "#ffffff",
         gray: {
           50: themed("--c-gray-50"),
@@ -35,35 +31,31 @@ const config: Config = {
           800: themed("--c-gray-800"),
           900: themed("--c-gray-900"),
         },
-        // Accent: deep institutional navy (primary actions, links, active states).
         accent: {
           DEFAULT: themed("--c-accent"),
           hover: themed("--c-accent-hover"),
           light: themed("--c-accent-light"),
+          foreground: themed("--c-accent-fg"),
         },
-        // Support hue: bronze gold (premium highlights, badges, key metrics).
         gold: {
           DEFAULT: themed("--c-gold"),
           hover: themed("--c-gold-hover"),
           light: themed("--c-gold-light"),
+          bright: themed("--c-gold-bright"),
         },
-        // App sidebar: fixed deep navy in both themes.
         sidebar: {
           DEFAULT: themed("--c-sidebar-bg"),
           text: themed("--c-sidebar-text"),
         },
-        // Text hues: near-black primary, gray secondary.
         ink: {
           DEFAULT: themed("--c-ink"),
           soft: themed("--c-ink-soft"),
         },
-        // Warnings ONLY (quota, unverified, non-blocking alerts).
         warn: {
           bg: themed("--c-warn-bg"),
           border: themed("--c-warn-border"),
           text: themed("--c-warn-text"),
         },
-        // Surfaces: white / off-white.
         surface: {
           DEFAULT: themed("--c-white"),
           solid: themed("--c-white"),
@@ -72,16 +64,26 @@ const config: Config = {
       },
       fontFamily: {
         sans: [
-          "var(--font-geist-sans, system-ui)",
+          "var(--font-geist-sans)",
+          "Inter",
           "-apple-system",
           "BlinkMacSystemFont",
           '"Segoe UI"',
           "Roboto",
           "sans-serif",
         ],
+        serif: [
+          "Georgia",
+          "'Iowan Old Style'",
+          "'Palatino Linotype'",
+          "Palatino",
+          "'Times New Roman'",
+          "serif",
+        ],
       },
       boxShadow: {
-        panel: "0 8px 32px rgba(28, 25, 23, 0.08)",
+        panel: "0 1px 2px rgba(15, 23, 42, 0.03), 0 8px 24px -12px rgba(15, 23, 42, 0.08)",
+        glow: "0 10px 30px -10px rgba(29, 78, 216, 0.32)",
       },
       animation: {
         float: "float 6s ease-in-out infinite",

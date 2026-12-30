@@ -41,6 +41,7 @@ export async function streamChat(
   if (request.language) params.set("language", request.language);
   if (request.scenario_date) params.set("scenario_date", request.scenario_date);
   if (request.attachment_ids?.length) params.set("attachments", request.attachment_ids.join(","));
+  if (request.folder_id) params.set("folder_id", request.folder_id);
 
   // Renew a soon-to-expire token before opening the stream, like apiFetch.
   if (token ?? getToken()) {

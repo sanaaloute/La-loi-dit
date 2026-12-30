@@ -98,6 +98,8 @@ Transparency view: what the assistant remembers about the current user (max 50).
 
 ### DELETE /api/v1/auth/me/memories → `204` — erase all of the current user's memories.
 
+### DELETE /api/v1/auth/me/memories/{memory_id} → `204` — erase one specific memory of the current user (owner-checked, `404` if unknown/foreign).
+
 ### Native clients: `X-Device-Id` header
 
 Native apps (iOS/Android) MUST send `X-Device-Id: <stable-uuid>` on every
@@ -119,7 +121,8 @@ Runs the full agentic workflow for one query (`ChatRequest`):
   "query": "Quels sont les droits d'un salarié licencié au Burkina Faso ?",
   "session_id": null,
   "language": "fr",
-  "scenario_date": "2026-07-01"
+  "scenario_date": "2026-07-01",
+  "folder_id": null
 }
 ```
 
@@ -152,9 +155,24 @@ language, scenario date, role models, embeddings, corpus generation, prompts,
 and generation settings), so temporal, language, and personalized answers do
 not cross-contaminate.
 
+**Case-linked chat (`folder_id`) and `metadata.legal_reasoning`**: passing an
+owner-scoped `folder_id` (also accepted by `/chat/stream?folder_id=` and WS
+payloads) loads that folder's persistent case memory and folder documents as
+case-fact evidence (`UPLOADED_DOCUMENT` authority, never legal authority),
+bypasses the shared answer cache, and absorbs user-stated case facts into the
+case memory as `status="allegue"`, `origin="chat"`. Foreign folders return
+`404`. Every retrieval answer (including fast-lane ones) also carries
+`answer.metadata["legal_reasoning"]` (a `LegalReasoningChain` JSON: issues,
+`rule_indices` into `answer.evidence`, subsumption, counter-arguments,
+qualitative risk, hierarchy notes, gaps and next steps) and `case_id` when a
+folder is linked. User-stated personal facts are additionally persisted to
+long-term semantic memory (`backend/memory/personal_facts.py`, quote-verified
+against the user's own wording).
+
 ### GET /api/v1/chat/stream (SSE)
 
-Query parameters: `query` (required), `session_id`, `language`, `scenario_date`.
+Query parameters: `query` (required), `session_id`, `language`, `scenario_date`,
+`folder_id`.
 The legacy `model` parameter is accepted for compatibility but ignored; users
 cannot select a chat model. Emits one `data:` frame per pipeline node
 (including one per parallel
@@ -363,6 +381,42 @@ payload) or `failed` (with a French user-facing `error`). Jobs live in the
 shared cache (1 h TTL), are owner-scoped (`404` for anyone else), and are
 lost if the API restarts mid-run — the client then sees `404` and should
 retry. The blocking endpoints remain for the mobile app.
+
+## Case prep & mémoire d'affaire (`backend/api/routers/case_prep.py`)
+
+All folder routes below are under `/api/v1/dossiers/folders/{folder_id}` and
+require a registered account and folder ownership (`404` when foreign/unknown).
+Slow LLM endpoints also expose a `/jobs` variant returning `202 {job_id}`;
+poll them with the existing `GET .../analyze/jobs/{job_id}` route (same owner
+scoped cache namespace).
+
+| Method & path | Purpose |
+|---|---|
+| `GET .../memory` | Persistent `CaseMemory` (auto-builds deterministic verbatim-grounded memory if stale). |
+| `POST .../memory/refresh?enrich=true` | Full quote-verified rebuild from folder documents (LLM enrichment when non-mock; items whose `source_quote` is not in a document are dropped and counted in `extraction_stats.dropped_ungrounded`). Supports `/memory/refresh/jobs`. |
+| `PATCH .../memory` | Update user-owned `perspective`, `strategy_notes`, `open_questions` (never wiped by auto-refresh). |
+| `POST .../memory/items` | Add a manual `fact`, `chronology` event, `deadline` (`due_date` or deterministic `start_date`+`duration_value`+`duration_unit`), `issue` or `party`. A supplied `source_quote` must verify verbatim against `source_doc_id` (`422` otherwise). |
+| `DELETE .../memory/items/{kind}/{item_id}` | Remove one item; deleted auto/LLM items stay suppressed on later refreshes. |
+| `POST .../strategy` (and `/jobs`) | Adversarial argument tree per legal issue (`our_arguments`, `opposing_arguments`, `rebuttals`, qualitative `risk_level`, `risk_factors`, `missing_evidence`, branch `authorities`). `evidence_indices` on arguments index `branch.authorities` (1-based). Claims are graded with `verify_claims`; contradictory proposals for our side are dropped. |
+| `POST .../evidence-matrix` | Deterministic evidence matrix: per fact-to-prove, verbatim supporting/contradicting sentences from folder docs, strength and gap note. |
+| `POST .../hearing-kit` (and `/jobs`) | Plain-language printable `HearingKit` (key points, pieces checklist, expected attacks & calm answers, judge questions, conduct rules, glossary, authorities). |
+| `POST .../triage` (and `/jobs`) | Document triage (`dossier_id` or pasted `text`): plain-language meaning, obligations, deadlines with deterministic dates and verbatim quotes, legally verified risks if ignored, action plan. |
+| `POST .../simulation/start` | Start a hearing simulation (`role: "juge" | "partie_adverse"`), returns `session_id` + first question. |
+| `POST .../simulation/turn` | Submit user's `answer` for `session_id` (owner-checked against `user_id` and `folder_id`) → `feedback_on_previous` (coherence, risks, quote-verified `fact_conflicts`, `stronger_phrasing`) + next question. |
+| `POST .../cite-check` | Same as `/legal-intel/cite-check` scoped under folder ownership. |
+
+## Legal intelligence global (`backend/api/routers/case_prep.py`, `/api/v1/legal-intel`)
+
+`VIEWER` role (registered account required for `triage` metering); deterministic
+endpoints run with zero LLM calls.
+
+| Method & path | Body | Purpose |
+|---|---|---|
+| `POST /api/v1/legal-intel/cite-check` | `{text, scenario_date?}` | Extracts article/law/decision citations and nearby « … » quotes; resolves them against retriever + legal knowledge graph; checks lifecycle status, incoming `repeals`/`amends` edges, quote fidelity (`verify_quote`), ambiguity and explicit French-law jurisdiction (`hors_juridiction`). Returns `CiteCheckReport` (`green`/`amber`/`red` signals). Absence from the corpus is `amber` (corpus gap ≠ non-existence); an article absent from an instrument that IS indexed is `red`. |
+| `POST /api/v1/legal-intel/citator` | `{reference, article?}` | `AuthorityTreatmentReport`: status, abrogating/amending instruments, related versions, cross-referencing provisions and related case law. |
+| `POST /api/v1/legal-intel/triage` | `{text, doc_name?}` | Standalone document triage without creating a folder. |
+| `POST /api/v1/legal-intel/deadlines/calculate` | `{start_date, duration, unit: "days"\|"weeks"\|"months"}` | Pure calendar computation (`compute_deadline`). |
+| `GET /api/v1/legal-intel/perspectives` | — | Map of allowed `perspective` keys to French labels. |
 
 ## Share (`backend/api/routers/share.py`)
 

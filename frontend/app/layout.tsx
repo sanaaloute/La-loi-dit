@@ -3,15 +3,20 @@ import AuthGate from "@/components/AuthGate";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Yawoto — Assistant Juridique, Afrique de l'Ouest",
+  title: "Yawoto — Droit, Jurisprudence & Préparation d'audience au Burkina Faso",
   description:
-    "Assistant juridique agentique pour l'Afrique de l'Ouest : recherche fondée sur des sources vérifiées (OHADA et droits nationaux), rédaction de documents et suivi d'usage.",
+    "Recherche juridique citée à la source (Burkina Faso et OHADA), mémoire d'affaire persistante, analyse de preuves, vérification de citations et préparation d'audience pour avocats et justiciables.",
+  // Versioned icon URL bypasses any 1-year immutable cached legacy /icon.svg in browsers/CDN.
+  icons: {
+    icon: [{ url: "/logo-icon.svg?v=2", type: "image/svg+xml" }],
+    shortcut: ["/logo-icon.svg?v=2"],
+  },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#121C30",
+  themeColor: "#0B1B34",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

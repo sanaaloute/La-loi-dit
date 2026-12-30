@@ -115,6 +115,7 @@ export interface ChatRequest {
   language?: string | null;
   scenario_date?: string | null; // YYYY-MM-DD
   attachment_ids?: string[]; // ids from uploadChatAttachment (pro/cabinet)
+  folder_id?: string | null; // linked case folder for persistent case memory + docs
 }
 
 export interface ChatAttachment {
@@ -754,6 +755,7 @@ export async function streamChat(
   if (request.language) params.set("language", request.language);
   if (request.scenario_date) params.set("scenario_date", request.scenario_date);
   if (request.attachment_ids?.length) params.set("attachments", request.attachment_ids.join(","));
+  if (request.folder_id) params.set("folder_id", request.folder_id);
 
   const res = await apiFetch(`/chat/stream?${params.toString()}`, {
     headers: { Accept: "text/event-stream" },
@@ -2080,4 +2082,579 @@ export function downloadBlob(blob: Blob, filename: string) {
   a.click();
   a.remove();
   window.URL.revokeObjectURL(url);
+}
+
+// ---------------------------------------------------------------------------
+// Legal intelligence: case memory, reasoning chains, citator / Cite Check,
+// lawyer case-prep and citizen defense tools (backend/legal_intel/*).
+// ---------------------------------------------------------------------------
+
+export type FactStatus = "etabli" | "allegue" | "conteste" | "hypothese";
+export type FactOrigin = "auto" | "user" | "chat" | "llm";
+export type RiskLevel = "favorable" | "equilibre" | "defavorable" | "incertain";
+
+export interface LegalReasoningIssue {
+  title: string;
+  legal_question: string;
+  rule_indices: number[];
+  rules_summary: string;
+  subsumption: string;
+  opposing_argument: string;
+  rebuttal: string;
+  risk_level: RiskLevel;
+  risk_note: string;
+  missing_facts: string[];
+}
+
+export interface LegalReasoningChain {
+  method: string;
+  qualification: string;
+  competence_and_burden: string;
+  hierarchy_notes: string[];
+  issues: LegalReasoningIssue[];
+  gaps: string[];
+  next_steps: string[];
+  evidence_labels: string[];
+  source: "llm" | "heuristic" | string;
+}
+
+export interface CaseParty {
+  id: string;
+  name: string;
+  role: string;
+  notes: string;
+}
+
+export interface CaseFact {
+  id: string;
+  text: string;
+  status: FactStatus;
+  origin: FactOrigin;
+  source_doc_id: string;
+  source_doc_name: string;
+  source_quote: string;
+  created_at: string;
+}
+
+export interface TimelineEvent {
+  id: string;
+  date_iso?: string | null;
+  date_label: string;
+  description: string;
+  source_doc_id: string;
+  source_doc_name: string;
+  source_quote: string;
+  status: FactStatus;
+  origin: FactOrigin;
+  significance: string;
+}
+
+export interface CaseDeadline {
+  id: string;
+  label: string;
+  due_date?: string | null;
+  start_date?: string | null;
+  duration_value?: number | null;
+  duration_unit?: string | null;
+  source_text: string;
+  source_doc_id: string;
+  source_doc_name: string;
+  source_quote: string;
+  status: string;
+  days_left?: number | null;
+  method: string;
+  origin: FactOrigin;
+  notes: string;
+}
+
+export interface CaseIssue {
+  id: string;
+  title: string;
+  our_position: string;
+  opposing_position: string;
+  legal_basis: string[];
+}
+
+export interface EvidenceInventoryItem {
+  doc_id: string;
+  name: string;
+  category: string;
+  category_label: string;
+  char_count: number;
+  date_range_label: string;
+  what_it_may_prove: string;
+}
+
+export interface CaseConflict {
+  id: string;
+  topic: string;
+  doc_a_name: string;
+  quote_a: string;
+  doc_b_name: string;
+  quote_b: string;
+  note: string;
+}
+
+export interface CaseMemory {
+  folder_id: string;
+  user_id: string;
+  title: string;
+  perspective: string;
+  parties: CaseParty[];
+  facts: CaseFact[];
+  chronology: TimelineEvent[];
+  deadlines: CaseDeadline[];
+  issues: CaseIssue[];
+  evidence_index: EvidenceInventoryItem[];
+  conflicts: CaseConflict[];
+  open_questions: string[];
+  strategy_notes: string[];
+  document_fingerprint: string;
+  extraction_stats: Record<string, unknown>;
+  version: number;
+  updated_at: string;
+}
+
+export type CiteSignal = "green" | "amber" | "red";
+
+export interface CiteCheckItem {
+  id: string;
+  raw_mention: string;
+  reference_text: string;
+  document_hint: string;
+  article?: string | null;
+  law_number?: string | null;
+  quoted_text?: string | null;
+  verdict: string;
+  signal: CiteSignal;
+  severity: "ok" | "warning" | "error";
+  summary: string;
+  details: string[];
+  resolved_document_name: string;
+  resolved_law_number: string;
+  source_status: string;
+  source_url?: string | null;
+  publication_date?: string | null;
+  source_excerpt: string;
+  quote_match_ratio?: number | null;
+  related_instruments: { kind: string; label: string; url?: string; law_number?: string; date?: string }[];
+}
+
+export interface CiteCheckReport {
+  total: number;
+  counts: Record<string, number>;
+  overall_signal: CiteSignal;
+  overall_summary: string;
+  items: CiteCheckItem[];
+  disclaimer: string;
+}
+
+export interface AuthorityTreatmentReport {
+  reference: string;
+  article?: string | null;
+  found: boolean;
+  document_name: string;
+  law_number: string;
+  status: string;
+  publication_date?: string | null;
+  effective_date?: string | null;
+  source_url?: string | null;
+  summary: string;
+  amending_instruments: { kind: string; label: string; url?: string }[];
+  repealing_instruments: { kind: string; label: string; url?: string }[];
+  related_versions: Record<string, unknown>[];
+  related_provisions: { label: string; excerpt: string; url?: string | null }[];
+  related_case_law: { label: string; excerpt: string; url?: string | null; publication_date?: string | null }[];
+}
+
+export interface ArgumentItem {
+  text: string;
+  evidence_indices: number[];
+  support_level: SupportLevel;
+  sources: string[];
+}
+
+export interface ArgumentBranch {
+  id: string;
+  title: string;
+  legal_question: string;
+  our_arguments: ArgumentItem[];
+  opposing_arguments: ArgumentItem[];
+  rebuttals: ArgumentItem[];
+  risk_level: RiskLevel;
+  risk_factors: string[];
+  missing_evidence: string[];
+  authorities: {
+    index: number;
+    label: string;
+    chunk_id: string;
+    article?: string | null;
+    law_number?: string | null;
+    url?: string | null;
+    authority: string;
+    excerpt: string;
+  }[];
+}
+
+export interface ArgumentTreeResult {
+  folder_id: string;
+  perspective: string;
+  strategy_summary: string;
+  branches: ArgumentBranch[];
+  negotiation_options: string[];
+  generated_by: string;
+}
+
+export interface MatrixEvidenceItem {
+  doc_id: string;
+  doc_name: string;
+  quote: string;
+  note: string;
+}
+
+export interface EvidenceMatrixRow {
+  id: string;
+  fact_to_prove: string;
+  legal_issue: string;
+  burden_party: string;
+  supporting_items: MatrixEvidenceItem[];
+  contradicting_items: MatrixEvidenceItem[];
+  strength: "forte" | "moyenne" | "faible" | "aucune";
+  gap_note: string;
+}
+
+export interface EvidenceMatrixResult {
+  folder_id: string;
+  rows: EvidenceMatrixRow[];
+  summary: string;
+}
+
+export interface HearingKit {
+  folder_id: string;
+  headline: string;
+  in_plain_words: string;
+  what_judge_decides: string;
+  my_key_points: { point: string; why: string; citation_index?: number | null }[];
+  pieces_to_bring: { doc_id: string; name: string; category_label: string; why: string; bring_original: boolean }[];
+  expected_attacks: { attack: string; calm_answer: string }[];
+  judge_questions: { question: string; preparation_advice: string; facts_to_recall: string[] }[];
+  conduct_rules: string[];
+  urgent_deadlines: CaseDeadline[];
+  glossary: { term: string; meaning: string }[];
+  authorities: { index: number; label: string; url?: string | null; excerpt: string; article?: string | null }[];
+  generated_by: string;
+}
+
+export interface DocumentTriage {
+  doc_id: string;
+  doc_name: string;
+  doc_kind: string;
+  doc_kind_label: string;
+  headline: string;
+  what_it_means: string;
+  obligations: string[];
+  deadlines: CaseDeadline[];
+  risks_if_ignored: { text: string; citation_index?: number | null; support_level: SupportLevel }[];
+  action_plan: { step: number; action: string; detail: string; urgency: string }[];
+  questions_to_clarify: string[];
+  authorities: { index: number; label: string; url?: string | null; excerpt: string }[];
+  generated_by: string;
+}
+
+export interface SimulationFeedback {
+  coherence_score: number;
+  strengths: string[];
+  risks: string[];
+  fact_conflicts: string[];
+  stronger_phrasing: string;
+}
+
+export interface SimulationTurnResult {
+  session_id: string;
+  role: "juge" | "partie_adverse";
+  question: string;
+  feedback_on_previous?: SimulationFeedback | null;
+  turn_index: number;
+  done: boolean;
+}
+
+export interface DeadlineCalculation {
+  kind: string;
+  value: string | number;
+  unit: string;
+  verified: boolean;
+  explanation: string;
+}
+
+async function postJson<T>(path: string, body: unknown, token?: string | null, fallbackError = "Erreur serveur"): Promise<T> {
+  const res = await apiFetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    token,
+    body: JSON.stringify(body ?? {}),
+  });
+  if (!res.ok) {
+    const detail = await safeDetail(res);
+    throw new ApiError(detail ?? `${fallbackError} (${res.status})`, res.status);
+  }
+  return (await res.json()) as T;
+}
+
+async function pollFolderJob<T>(folderId: string, jobId: string, token?: string | null): Promise<T> {
+  return pollAnalysisJob<T>(
+    `/dossiers/folders/${encodeURIComponent(folderId)}/analyze/jobs/${encodeURIComponent(jobId)}`,
+    token,
+  );
+}
+
+export const PERSPECTIVE_OPTIONS: { value: string; label: string }[] = [
+  { value: "indetermine", label: "Non précisé" },
+  { value: "demandeur", label: "Demandeur (celui qui saisit le juge)" },
+  { value: "defendeur", label: "Défendeur (celui que l'on poursuit)" },
+  { value: "salarie", label: "Salarié(e)" },
+  { value: "employeur", label: "Employeur" },
+  { value: "prevenu", label: "Prévenu(e) (poursuivi pénalement)" },
+  { value: "partie_civile", label: "Partie civile (victime)" },
+  { value: "creancier", label: "Créancier (à qui l'on doit)" },
+  { value: "debiteur", label: "Débiteur (celui qui doit)" },
+  { value: "bailleur", label: "Bailleur (propriétaire)" },
+  { value: "locataire", label: "Locataire" },
+];
+
+export function perspectiveLabel(key: string): string {
+  return PERSPECTIVE_OPTIONS.find((p) => p.value === key)?.label ?? key;
+}
+
+export async function getFolderMemory(folderId: string, token?: string | null): Promise<CaseMemory> {
+  const res = await apiFetch(`/dossiers/folders/${encodeURIComponent(folderId)}/memory`, { token });
+  if (!res.ok) {
+    const detail = await safeDetail(res);
+    throw new ApiError(detail ?? `Échec du chargement de la mémoire du dossier (${res.status})`, res.status);
+  }
+  return (await res.json()) as CaseMemory;
+}
+
+export async function refreshFolderMemory(folderId: string, token?: string | null): Promise<CaseMemory> {
+  const jobId = await startAnalysisJob(
+    `/dossiers/folders/${encodeURIComponent(folderId)}/memory/refresh/jobs`,
+    {},
+    token,
+  );
+  return pollFolderJob<CaseMemory>(folderId, jobId, token);
+}
+
+export async function patchFolderMemory(
+  folderId: string,
+  patch: { perspective?: string; strategy_notes?: string[]; open_questions?: string[] },
+  token?: string | null,
+): Promise<CaseMemory> {
+  const res = await apiFetch(`/dossiers/folders/${encodeURIComponent(folderId)}/memory`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    token,
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) {
+    const detail = await safeDetail(res);
+    throw new ApiError(detail ?? `Impossible de modifier la mémoire (${res.status})`, res.status);
+  }
+  return (await res.json()) as CaseMemory;
+}
+
+export type MemoryItemPayload = {
+  kind: "fact" | "chronology" | "deadline" | "issue" | "party";
+  text?: string;
+  status?: string;
+  source_doc_id?: string;
+  source_quote?: string;
+  date_iso?: string;
+  date_label?: string;
+  description?: string;
+  label?: string;
+  due_date?: string;
+  start_date?: string;
+  duration_value?: number;
+  duration_unit?: string;
+  title?: string;
+  our_position?: string;
+  opposing_position?: string;
+  legal_basis?: string[];
+  name?: string;
+  role?: string;
+  notes?: string;
+};
+
+export async function addFolderMemoryItem(
+  folderId: string,
+  item: MemoryItemPayload,
+  token?: string | null,
+): Promise<CaseMemory> {
+  return postJson<CaseMemory>(
+    `/dossiers/folders/${encodeURIComponent(folderId)}/memory/items`,
+    item,
+    token,
+    "Impossible d'ajouter cet élément",
+  );
+}
+
+export async function deleteFolderMemoryItem(
+  folderId: string,
+  kind: "fact" | "chronology" | "deadline" | "issue" | "party",
+  itemId: string,
+  token?: string | null,
+): Promise<CaseMemory> {
+  const res = await apiFetch(
+    `/dossiers/folders/${encodeURIComponent(folderId)}/memory/items/${kind}/${encodeURIComponent(itemId)}`,
+    { method: "DELETE", token },
+  );
+  if (!res.ok) {
+    const detail = await safeDetail(res);
+    throw new ApiError(detail ?? `Suppression impossible (${res.status})`, res.status);
+  }
+  return (await res.json()) as CaseMemory;
+}
+
+export async function generateFolderStrategy(
+  folderId: string,
+  perspective: string,
+  token?: string | null,
+): Promise<ArgumentTreeResult> {
+  const jobId = await startAnalysisJob(
+    `/dossiers/folders/${encodeURIComponent(folderId)}/strategy/jobs`,
+    { perspective },
+    token,
+  );
+  return pollFolderJob<ArgumentTreeResult>(folderId, jobId, token);
+}
+
+export async function getFolderEvidenceMatrix(
+  folderId: string,
+  token?: string | null,
+): Promise<EvidenceMatrixResult> {
+  return postJson<EvidenceMatrixResult>(
+    `/dossiers/folders/${encodeURIComponent(folderId)}/evidence-matrix`,
+    {},
+    token,
+    "Impossible de construire la matrice de preuves",
+  );
+}
+
+export async function generateFolderHearingKit(
+  folderId: string,
+  token?: string | null,
+): Promise<HearingKit> {
+  const jobId = await startAnalysisJob(
+    `/dossiers/folders/${encodeURIComponent(folderId)}/hearing-kit/jobs`,
+    {},
+    token,
+  );
+  return pollFolderJob<HearingKit>(folderId, jobId, token);
+}
+
+export async function triageFolderDocument(
+  folderId: string,
+  payload: { dossier_id?: string; text?: string; doc_name?: string },
+  token?: string | null,
+): Promise<DocumentTriage> {
+  const jobId = await startAnalysisJob(
+    `/dossiers/folders/${encodeURIComponent(folderId)}/triage/jobs`,
+    payload,
+    token,
+  );
+  return pollFolderJob<DocumentTriage>(folderId, jobId, token);
+}
+
+export async function citeCheckText(
+  text: string,
+  token?: string | null,
+  scenarioDate?: string | null,
+  folderId?: string | null,
+): Promise<CiteCheckReport> {
+  const path = folderId
+    ? `/dossiers/folders/${encodeURIComponent(folderId)}/cite-check`
+    : "/legal-intel/cite-check";
+  return postJson<CiteCheckReport>(
+    path,
+    { text, ...(scenarioDate ? { scenario_date: scenarioDate } : {}) },
+    token,
+    "La vérification des citations a échoué",
+  );
+}
+
+export async function queryCitator(
+  reference: string,
+  article?: string | null,
+  token?: string | null,
+): Promise<AuthorityTreatmentReport> {
+  return postJson<AuthorityTreatmentReport>(
+    "/legal-intel/citator",
+    { reference, article: article || null },
+    token,
+    "Recherche citator impossible",
+  );
+}
+
+export async function triagePastedText(
+  text: string,
+  docName: string,
+  token?: string | null,
+): Promise<DocumentTriage> {
+  return postJson<DocumentTriage>(
+    "/legal-intel/triage",
+    { text, doc_name: docName || "Document reçu" },
+    token,
+    "L'analyse de ce document a échoué",
+  );
+}
+
+export async function calculateDeadline(
+  startDate: string,
+  duration: number,
+  unit: "days" | "weeks" | "months",
+  token?: string | null,
+): Promise<DeadlineCalculation> {
+  return postJson<DeadlineCalculation>(
+    "/legal-intel/deadlines/calculate",
+    { start_date: startDate, duration, unit },
+    token,
+    "Calcul d'échéance impossible",
+  );
+}
+
+export async function startHearingSimulation(
+  folderId: string,
+  role: "juge" | "partie_adverse",
+  token?: string | null,
+): Promise<SimulationTurnResult> {
+  return postJson<SimulationTurnResult>(
+    `/dossiers/folders/${encodeURIComponent(folderId)}/simulation/start`,
+    { role },
+    token,
+    "Impossible de démarrer la simulation",
+  );
+}
+
+export async function sendHearingSimulationTurn(
+  folderId: string,
+  sessionId: string,
+  answer: string,
+  token?: string | null,
+): Promise<SimulationTurnResult> {
+  return postJson<SimulationTurnResult>(
+    `/dossiers/folders/${encodeURIComponent(folderId)}/simulation/turn`,
+    { session_id: sessionId, answer },
+    token,
+    "Échec de l'échange de simulation",
+  );
+}
+
+export async function deleteSingleMemory(id: string, token?: string | null): Promise<void> {
+  const res = await apiFetch(`/auth/me/memories/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    token,
+  });
+  if (!res.ok) {
+    const detail = await safeDetail(res);
+    throw new ApiError(detail ?? `Suppression du souvenir impossible (${res.status})`, res.status);
+  }
 }

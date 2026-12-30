@@ -15,6 +15,7 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import LogoMark from "../../src/components/LogoMark";
 import { useRouter } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import * as DocumentPicker from "expo-document-picker";
@@ -517,7 +518,7 @@ export default function ChatScreen() {
     return (
       <View style={styles.assistantRow}>
         <View style={styles.botAvatar}>
-          <Ionicons name="scale" size={15} color="#fff" />
+          <LogoMark size={16} />
         </View>
         <Pressable
           onPress={() => chatEngine.selectMessage(msg.id)}
@@ -685,7 +686,7 @@ export default function ChatScreen() {
       <View style={styles.header}>
         <View style={styles.brandRow}>
           <View style={styles.brandTile}>
-            <Ionicons name="scale" size={15} color={colors.gold} />
+            <LogoMark size={18} />
           </View>
           <Text style={styles.headerTitle}>Yawoto</Text>
         </View>
@@ -736,7 +737,7 @@ export default function ChatScreen() {
             keyboardShouldPersistTaps="handled"
           >
             <View style={styles.emptyLogo}>
-              <Ionicons name="scale" size={34} color={colors.gold} />
+              <LogoMark size={46} />
             </View>
             <Text style={styles.emptyBrand}>Yawoto</Text>
             <Text style={styles.emptyTagline}>Le droit, cité à la source.</Text>

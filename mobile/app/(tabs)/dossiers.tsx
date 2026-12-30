@@ -23,6 +23,7 @@ import * as DocumentPicker from "expo-document-picker";
 import { useFocusEffect } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Markdown from "../../src/components/Markdown";
+import FolderDefensePanel from "../../src/components/FolderDefensePanel";
 import {
   analyzeDossier,
   analyzeFolder,
@@ -100,6 +101,7 @@ export default function DossiersScreen() {
   const [selectedFolder, setSelectedFolder] = useState<DossierFolder | null>(null);
   const [folderExchanges, setFolderExchanges] = useState<FolderExchange[]>([]);
   const [analysisMode, setAnalysisMode] = useState<"case" | "documents">("case");
+  const [folderTab, setFolderTab] = useState<"analyse" | "defense">("analyse");
 
   // Level 3: selected dossier, Q&A thread and extracted text.
   const [selected, setSelected] = useState<Dossier | null>(null);
@@ -254,6 +256,7 @@ export default function DossiersScreen() {
     setFolderExchanges([]);
     setQuestion("");
     setUploadError(null);
+    setFolderTab(folder.document_count > 0 ? "defense" : "analyse");
   }
 
   function backToList() {
@@ -623,6 +626,32 @@ export default function DossiersScreen() {
           style={styles.flex}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
+          <View style={styles.folderTabsBar}>
+            <Pressable
+              onPress={() => setFolderTab("analyse")}
+              style={[styles.folderTabBtn, folderTab === "analyse" && styles.folderTabBtnActive]}
+            >
+              <Ionicons name="chatbubbles-outline" size={14} color={folderTab === "analyse" ? "#FFFFFF" : colors.muted} />
+              <Text style={[styles.folderTabText, folderTab === "analyse" && styles.folderTabTextActive]}>Pièces &amp; analyse</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setFolderTab("defense")}
+              style={[styles.folderTabBtn, folderTab === "defense" && styles.folderTabBtnActive]}
+            >
+              <Ionicons name="shield-checkmark-outline" size={14} color={folderTab === "defense" ? "#FFFFFF" : colors.accent} />
+              <Text style={[styles.folderTabText, folderTab === "defense" && styles.folderTabTextActive]}>Mémoire &amp; défense</Text>
+            </Pressable>
+          </View>
+          {folderTab === "defense" ? (
+            <ScrollView
+              style={styles.flex}
+              contentContainerStyle={styles.thread}
+              keyboardShouldPersistTaps="handled"
+            >
+              <FolderDefensePanel folder={selectedFolder} docs={folderDocs} />
+            </ScrollView>
+          ) : (
+          <>
           <FlatList
             data={folderExchanges}
             keyExtractor={(ex) => ex.id}
@@ -753,6 +782,8 @@ export default function DossiersScreen() {
               )}
             </Pressable>
           </View>
+          </>
+          )}
         </KeyboardAvoidingView>
       </SafeAreaView>
     );
@@ -993,6 +1024,11 @@ export default function DossiersScreen() {
 
 const makeStyles = (colors: ThemeColors) =>
   StyleSheet.create({
+  folderTabsBar: { flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingBottom: 8 },
+  folderTabBtn: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingVertical: 9, backgroundColor: colors.surfaceElevated },
+  folderTabBtnActive: { backgroundColor: colors.accent, borderColor: colors.accent },
+  folderTabText: { fontSize: 12, fontWeight: "600", color: colors.inkSoft },
+  folderTabTextActive: { color: "#FFFFFF" },
     safe: { flex: 1, backgroundColor: colors.surface },
     flex: { flex: 1 },
     header: {

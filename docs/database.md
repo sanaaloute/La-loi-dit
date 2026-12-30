@@ -120,6 +120,23 @@ erDiagram
     }
 ```
 
+## User & case-persistence tables (implemented in `backend/users/models.py`)
+
+`UserStore` creates its tables via `metadata.create_all` plus idempotent
+`USER_MIGRATIONS` statements (including `dossier_folders`, `user_dossiers.folder_id`
+and `case_memories`). Alongside `users`, `bookmarks`, `user_dossiers`,
+`dossier_folders`, `payments` and `chat_attachments`:
+
+- `case_memories` — one durable `CaseMemory` JSON document per user case folder:
+  `id` (`"<user_id>:<folder_id>"`, PK so cross-user IDs cannot collide),
+  `user_id` (indexed), `folder_id` (indexed), `data` (TEXT JSON of
+  `CaseMemory`: `perspective`, `parties`, `facts`, `chronology`, `deadlines`,
+  `issues`, `evidence_index`, `conflicts`, `open_questions`, `strategy_notes`,
+  `document_fingerprint`, `extraction_stats`, `version`, `updated_at`),
+  `updated_at`. Writes also maintain an owner-keyed in-memory mirror for DB
+  outages. Rows are deleted inside `UserStore.delete_folder` and
+  `UserStore.delete_user`.
+
 ## Notes
 
 - `memories.kind` mirrors the MemGPT tiers described in

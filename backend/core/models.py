@@ -399,6 +399,9 @@ class ChatRequest(BaseModel):
     model: Optional[str] = None  # catalog model id (None = shared default)
     # Chat attachments (pro/cabinet): ids from POST /chat/attachments.
     attachment_ids: list[str] = Field(default_factory=list)
+    # Optional case folder ("Mes dossiers") linked to this turn: injects the
+    # folder's persistent case memory and documents as case facts (owner-checked).
+    folder_id: Optional[str] = None
 
 
 class ChatResponse(BaseModel):

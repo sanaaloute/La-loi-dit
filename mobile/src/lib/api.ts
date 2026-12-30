@@ -103,6 +103,7 @@ export interface ChatRequest {
   language?: string | null;
   scenario_date?: string | null; // YYYY-MM-DD
   attachment_ids?: string[]; // ids from uploadChatAttachment (pro/cabinet)
+  folder_id?: string | null; // linked case folder (persistent case memory + docs)
 }
 
 export interface ChatAttachment {
@@ -1734,4 +1735,294 @@ export async function putPreferences(
   }
   const data = (await res.json()) as { preferences?: Preferences };
   return data.preferences ?? {};
+}
+
+// ---------------------------------------------------------------------------
+// Legal intelligence: case memory, case prep, reasoning chain, cite check
+// (backend/legal_intel/* + routers/case_prep.py)
+// ---------------------------------------------------------------------------
+
+export type FactStatus = "etabli" | "allegue" | "conteste" | "hypothese";
+
+export interface CaseParty {
+  id: string;
+  name: string;
+  role: string;
+  notes: string;
+}
+
+export interface CaseFact {
+  id: string;
+  text: string;
+  status: FactStatus;
+  origin: string;
+  source_doc_id: string;
+  source_doc_name: string;
+  source_quote: string;
+  created_at: string;
+}
+
+export interface TimelineEvent {
+  id: string;
+  date_iso?: string | null;
+  date_label: string;
+  description: string;
+  source_doc_id: string;
+  source_doc_name: string;
+  source_quote: string;
+  status: FactStatus;
+  origin: string;
+  significance: string;
+}
+
+export interface CaseDeadline {
+  id: string;
+  label: string;
+  due_date?: string | null;
+  start_date?: string | null;
+  duration_value?: number | null;
+  duration_unit?: string | null;
+  source_doc_id?: string;
+  source_doc_name: string;
+  source_quote: string;
+  status: string;
+  days_left?: number | null;
+  method: string;
+  notes: string;
+}
+
+export interface CaseMemory {
+  folder_id: string;
+  title: string;
+  perspective: string;
+  parties: CaseParty[];
+  facts: CaseFact[];
+  chronology: TimelineEvent[];
+  deadlines: CaseDeadline[];
+  open_questions: string[];
+  conflicts: { id: string; topic: string; quote_a: string; doc_a_name: string; quote_b: string; doc_b_name: string; note: string }[];
+  strategy_notes: string[];
+  extraction_stats: Record<string, unknown>;
+  updated_at: string;
+}
+
+export interface LegalReasoningIssue {
+  title: string;
+  legal_question: string;
+  rule_indices: number[];
+  rules_summary: string;
+  subsumption: string;
+  opposing_argument: string;
+  rebuttal: string;
+  risk_level: string;
+  risk_note: string;
+  missing_facts: string[];
+}
+
+export interface LegalReasoningChain {
+  method: string;
+  qualification: string;
+  competence_and_burden: string;
+  hierarchy_notes: string[];
+  issues: LegalReasoningIssue[];
+  gaps: string[];
+  next_steps: string[];
+  evidence_labels: string[];
+  source: string;
+}
+
+export interface HearingKit {
+  headline: string;
+  in_plain_words: string;
+  what_judge_decides: string;
+  my_key_points: { point: string; why: string; citation_index?: number | null }[];
+  pieces_to_bring: { doc_id: string; name: string; category_label: string; why: string; bring_original: boolean }[];
+  expected_attacks: { attack: string; calm_answer: string }[];
+  judge_questions: { question: string; preparation_advice: string; facts_to_recall: string[] }[];
+  conduct_rules: string[];
+  urgent_deadlines: CaseDeadline[];
+  glossary: { term: string; meaning: string }[];
+  authorities: { index: number; label: string; url?: string | null; excerpt: string }[];
+}
+
+export interface DocumentTriage {
+  doc_name: string;
+  doc_kind_label: string;
+  headline: string;
+  what_it_means: string;
+  obligations: string[];
+  deadlines: CaseDeadline[];
+  risks_if_ignored: { text: string; citation_index?: number | null }[];
+  action_plan: { step: number; action: string; detail: string; urgency: string }[];
+  questions_to_clarify: string[];
+  authorities: { index: number; label: string; url?: string | null; excerpt: string }[];
+}
+
+export interface CiteCheckItem {
+  id: string;
+  reference_text: string;
+  verdict: string;
+  signal: "green" | "amber" | "red";
+  summary: string;
+  details: string[];
+  resolved_document_name: string;
+  source_url?: string | null;
+  source_excerpt: string;
+}
+
+export interface CiteCheckReport {
+  total: number;
+  counts: Record<string, number>;
+  overall_signal: "green" | "amber" | "red";
+  overall_summary: string;
+  items: CiteCheckItem[];
+  disclaimer: string;
+}
+
+async function postJsonMobile<T>(path: string, body: unknown, token?: string | null, timeoutMs = 60_000): Promise<T> {
+  const res = await apiFetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    token,
+    timeoutMs,
+    body: JSON.stringify(body ?? {}),
+  });
+  if (!res.ok) {
+    const detail = await safeDetail(res);
+    throw new ApiError(detail ?? `Erreur serveur (${res.status})`, res.status);
+  }
+  return (await res.json()) as T;
+}
+
+async function startFolderJob<T>(folderId: string, subPath: string, body: unknown, token?: string | null): Promise<T> {
+  const res = await apiFetch(`/dossiers/folders/${encodeURIComponent(folderId)}/${subPath}/jobs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    token,
+    body: JSON.stringify(body ?? {}),
+  });
+  if (!res.ok) {
+    const detail = await safeDetail(res);
+    throw new ApiError(detail ?? `Impossible de lancer l'analyse (${res.status})`, res.status);
+  }
+  const { job_id } = (await res.json()) as { job_id: string };
+  return pollAnalysisJob<T>(
+    `/dossiers/folders/${encodeURIComponent(folderId)}/analyze/jobs/${encodeURIComponent(job_id)}`,
+    token,
+  );
+}
+
+export const MOBILE_PERSPECTIVES: { value: string; label: string }[] = [
+  { value: "indetermine", label: "Non précisé" },
+  { value: "demandeur", label: "Demandeur" },
+  { value: "defendeur", label: "Défendeur" },
+  { value: "salarie", label: "Salarié(e)" },
+  { value: "employeur", label: "Employeur" },
+  { value: "prevenu", label: "Prévenu(e)" },
+  { value: "partie_civile", label: "Partie civile" },
+  { value: "locataire", label: "Locataire" },
+  { value: "bailleur", label: "Bailleur" },
+  { value: "creancier", label: "Créancier" },
+  { value: "debiteur", label: "Débiteur" },
+];
+
+export function perspectiveLabelShort(key: string): string {
+  return MOBILE_PERSPECTIVES.find((p) => p.value === key)?.label ?? key;
+}
+
+export async function getFolderMemory(folderId: string, token?: string | null): Promise<CaseMemory> {
+  const res = await apiFetch(`/dossiers/folders/${encodeURIComponent(folderId)}/memory`, {
+    token,
+    timeoutMs: 60_000,
+  });
+  if (!res.ok) {
+    const detail = await safeDetail(res);
+    throw new ApiError(detail ?? `Échec du chargement de la mémoire (${res.status})`, res.status);
+  }
+  return (await res.json()) as CaseMemory;
+}
+
+export async function refreshFolderMemoryJob(folderId: string, token?: string | null): Promise<CaseMemory> {
+  return startFolderJob<CaseMemory>(folderId, "memory/refresh", {}, token);
+}
+
+export async function patchFolderMemory(
+  folderId: string,
+  patch: { perspective?: string },
+  token?: string | null,
+): Promise<CaseMemory> {
+  const res = await apiFetch(`/dossiers/folders/${encodeURIComponent(folderId)}/memory`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    token,
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) {
+    const detail = await safeDetail(res);
+    throw new ApiError(detail ?? `Modification impossible (${res.status})`, res.status);
+  }
+  return (await res.json()) as CaseMemory;
+}
+
+export async function addFolderMemoryItem(
+  folderId: string,
+  item: Record<string, unknown>,
+  token?: string | null,
+): Promise<CaseMemory> {
+  return postJsonMobile<CaseMemory>(
+    `/dossiers/folders/${encodeURIComponent(folderId)}/memory/items`,
+    item,
+    token,
+  );
+}
+
+export async function deleteFolderMemoryItem(
+  folderId: string,
+  kind: "fact" | "chronology" | "deadline" | "issue" | "party",
+  itemId: string,
+  token?: string | null,
+): Promise<CaseMemory> {
+  const res = await apiFetch(
+    `/dossiers/folders/${encodeURIComponent(folderId)}/memory/items/${kind}/${encodeURIComponent(itemId)}`,
+    { method: "DELETE", token },
+  );
+  if (!res.ok) {
+    const detail = await safeDetail(res);
+    throw new ApiError(detail ?? `Suppression impossible (${res.status})`, res.status);
+  }
+  return (await res.json()) as CaseMemory;
+}
+
+export async function generateFolderHearingKitMobile(folderId: string, token?: string | null): Promise<HearingKit> {
+  return startFolderJob<HearingKit>(folderId, "hearing-kit", {}, token);
+}
+
+export async function triageFolderDocumentMobile(
+  folderId: string,
+  payload: { dossier_id?: string; text?: string; doc_name?: string },
+  token?: string | null,
+): Promise<DocumentTriage> {
+  return startFolderJob<DocumentTriage>(folderId, "triage", payload, token);
+}
+
+export async function citeCheckTextMobile(text: string, token?: string | null): Promise<CiteCheckReport> {
+  return postJsonMobile<CiteCheckReport>(
+    "/legal-intel/cite-check",
+    { text },
+    token,
+    60_000,
+  );
+}
+
+export async function calculateDeadlineMobile(
+  startDate: string,
+  duration: number,
+  unit: "days" | "weeks" | "months",
+  token?: string | null,
+): Promise<{ value: string | number; explanation: string }> {
+  return postJsonMobile<{ value: string | number; explanation: string }>(
+    "/legal-intel/deadlines/calculate",
+    { start_date: startDate, duration, unit },
+    token,
+  );
 }

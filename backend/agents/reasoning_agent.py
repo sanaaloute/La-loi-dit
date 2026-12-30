@@ -71,6 +71,53 @@ class ReasoningAgent(CompletionAgent):
     # at every access, so Settings.prompts_dir overrides apply.
     system_prompt = PromptRef("REASONING_SYSTEM")
 
+    async def run(self, state: GraphState, ctx: AppContext) -> dict[str, Any]:
+        """Run the reasoning pass and attach a structured LegalReasoningChain.
+
+        Offline / ``mock`` runs keep the exact legacy ``CompletionAgent`` flow
+        (zero extra LLM call, unchanged ``reasoning_notes`` and traces) and add
+        the deterministic chain. On a real LLM provider, the structured IRAC /
+        subsomption chain is built directly (one analysis call) and its concise
+        digest also fills ``reasoning_notes`` for ``reflection_agent``.
+        """
+        from backend.legal_intel.reasoning import build_legal_reasoning_chain
+
+        llm = state.get("llm") or getattr(ctx, "llm", None)
+        if llm is None or getattr(llm, "provider", "mock") == "mock":
+            out = await super().run(state, ctx)
+            chain = await build_legal_reasoning_chain(state, ctx, list(state.get("ranked_evidence", [])), use_llm=False)
+            out["legal_reasoning"] = chain.model_dump(mode="json")
+            return out
+
+        chain = await build_legal_reasoning_chain(state, ctx, list(state.get("ranked_evidence", [])), use_llm=True)
+        calc_notes = _deterministic_calculations(state.get("original_query") or state.get("query", ""))
+        digest_lines: list[str] = []
+        if chain.qualification:
+            digest_lines.append(chain.qualification)
+        for iss in chain.issues[:5]:
+            if iss.subsumption:
+                digest_lines.append(f"- {iss.title} : {iss.subsumption}")
+            if iss.opposing_argument:
+                digest_lines.append(f"  Contre-argument adverse : {iss.opposing_argument}")
+        if chain.gaps:
+            digest_lines.append("GAPS: " + " ; ".join(chain.gaps[:4]))
+        notes_text = "\n".join(digest_lines).strip()
+        if calc_notes:
+            notes_text = f"{notes_text}\n\n{calc_notes}" if notes_text else calc_notes
+        if not notes_text:
+            notes_text = "Analyse structurée par chaîne de raisonnement juridique."
+
+        return {
+            "reasoning_notes": notes_text,
+            "legal_reasoning": chain.model_dump(mode="json"),
+            "needs_more_retrieval": False,
+            "trace": [
+                *state.get("trace", []),
+                f"reasoning: structured legal chain ({len(chain.issues)} issues, {len(chain.evidence_labels)} chunks)"
+                + (" (+ deterministic calc)" if calc_notes else ""),
+            ],
+        }
+
     def _build_user_message(self, state: GraphState, ctx: Optional[AppContext] = None) -> str:
         settings = ctx.settings if ctx is not None else get_settings()
         memory_sections = format_memory_sections(state, max_entry_chars=settings.context_message_max_chars)
@@ -81,9 +128,15 @@ class ReasoningAgent(CompletionAgent):
             "continue it / ne pas répéter):\n"
             f"{memory_sections}"
         ) if memory_sections else ""
+        case_block = ""
+        if state.get("case_memory_text"):
+            case_block = (
+                "\n\nMÉMOIRE FACTUELLE DU DOSSIER (faits attestés par pièces vs allégations à distinguer) :\n"
+                + str(state["case_memory_text"])
+            )
         evidence = list(state.get("ranked_evidence", []))
         if not evidence:
-            return f"Question: {state['query']}\n\nNo evidence was retrieved.{suffix}"
+            return f"Question: {state['query']}\n\nNo evidence was retrieved.{case_block}{suffix}"
         # ranked_evidence is already bounded per sub-question by the ranking
         # node; every kept chunk reaches the prompt.
         evidence_text = "\n\n".join(
@@ -91,7 +144,7 @@ class ReasoningAgent(CompletionAgent):
             f"{repair_extraction_artifacts(c.content)[: settings.reasoning_max_excerpt_chars]}"
             for i, c in enumerate(evidence, start=1)
         )
-        return f"Question: {state['query']}\n\nPreuves:\n{evidence_text}{suffix}"
+        return f"Question: {state['query']}\n\nPreuves:\n{evidence_text}{case_block}{suffix}"
 
     def _parse_final(self, text: str, state: GraphState, ctx: AppContext) -> dict[str, Any]:
         retries = state.get("retrieval_retries", 0)

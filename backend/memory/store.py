@@ -606,8 +606,10 @@ class MemoryStore:
         return dict(self._mem_prefs.get(user_id, {}))
 
     async def set_preferences(self, user_id: str, prefs: dict[str, Any]) -> None:
-        """Store (replace) the user's preference blob."""
-        self._mem_prefs[user_id] = dict(prefs)
+        """Merge ``prefs`` into the user's stored preference blob (top-level keys)."""
+        current = await self.get_preferences(user_id)
+        merged = {**dict(current or {}), **dict(prefs)}
+        self._mem_prefs[user_id] = dict(merged)
         try:
             if await self._ensure_db():
                 from sqlalchemy import delete
@@ -615,12 +617,12 @@ class MemoryStore:
                 t = self._tables["preferences"]
                 async with self._session_factory() as session:
                     await session.execute(delete(t).where(t.c.user_id == user_id))
-                    await session.execute(t.insert(), {"user_id": user_id, "data": json.dumps(prefs, default=str)})
+                    await session.execute(t.insert(), {"user_id": user_id, "data": json.dumps(merged, default=str)})
                     await session.commit()
         except Exception:
             self.stats["db_failures"] += 1
         try:
-            await self.cache.set(_PREFS_CACHE_PREFIX + user_id, dict(prefs))
+            await self.cache.set(_PREFS_CACHE_PREFIX + user_id, dict(merged))
         except Exception:
             pass
 

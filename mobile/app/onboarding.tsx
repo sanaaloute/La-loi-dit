@@ -4,6 +4,7 @@
 import React, { useMemo, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import LogoMark from "../src/components/LogoMark";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { putPreferences } from "../src/lib/api";
@@ -38,7 +39,7 @@ export default function OnboardingScreen() {
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.header}>
         <View style={styles.logo}>
-          <Ionicons name="scale" size={30} color={colors.gold} />
+          <LogoMark size={36} />
         </View>
         <Text style={styles.title}>Bienvenue sur Yawoto</Text>
         <Text style={styles.subtitle}>

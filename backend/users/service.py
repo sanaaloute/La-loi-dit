@@ -149,6 +149,9 @@ class UserStore:
         self._db_attempted = False
         self._last_attempt = 0.0
         self._init_lock = asyncio.Lock()
+        # In-memory mirror for persistent case memory, keyed by "<user_id>:<folder_id>"
+        # so ownership is enforced by construction on every fallback read.
+        self._case_memories: dict[str, dict[str, Any]] = {}
 
     # ------------------------------------------------------------------
     # Engine / schema bootstrap (lazy, never raises)
@@ -638,7 +641,13 @@ class UserStore:
             await session.execute(
                 delete(TABLES["chat_attachments"]).where(TABLES["chat_attachments"].c.user_id == user_id)
             )
+            await session.execute(
+                delete(TABLES["case_memories"]).where(TABLES["case_memories"].c.user_id == user_id)
+            )
             await session.commit()
+        prefix = f"{user_id}:"
+        for key in [k for k in self._case_memories if k.startswith(prefix)]:
+            self._case_memories.pop(key, None)
         return True
 
     # ------------------------------------------------------------------
@@ -916,10 +925,108 @@ class UserStore:
             result = await session.execute(
                 delete(folders).where(folders.c.id == folder_id).where(folders.c.user_id == user_id)
             )
+            await session.execute(
+                delete(TABLES["case_memories"])
+                .where(TABLES["case_memories"].c.folder_id == folder_id)
+                .where(TABLES["case_memories"].c.user_id == user_id)
+            )
             await session.commit()
+        self._case_memories.pop(f"{user_id}:{folder_id}", None)
         if not result.rowcount:
             return []
         return doc_ids
+
+    # ------------------------------------------------------------------
+    # Persistent case memory ("mémoire d'affaire") per folder
+    # ------------------------------------------------------------------
+
+    async def get_case_memory(self, user_id: str, folder_id: str) -> Optional[dict[str, Any]]:
+        """Owner-scoped load of one case memory record.
+
+        Returns ``{"folder_id": ..., "data": {...}, "updated_at": ...}`` or None.
+        Falls back to the owner-keyed in-memory mirror when the DB is down.
+        """
+        key = f"{user_id}:{folder_id}"
+        mirror = self._case_memories.get(key)
+        try:
+            if await self._ensure_db():
+                from sqlalchemy import select
+
+                t = TABLES["case_memories"]
+                async with self._session_factory() as session:
+                    row = (
+                        await session.execute(
+                            select(t).where(t.c.id == key).where(t.c.user_id == user_id)
+                        )
+                    ).first()
+                if row is not None and row.data:
+                    try:
+                        parsed = json.loads(row.data)
+                    except Exception:
+                        parsed = None
+                    if isinstance(parsed, dict):
+                        record = {
+                            "id": row.id,
+                            "folder_id": row.folder_id,
+                            "user_id": row.user_id,
+                            "data": parsed,
+                            "updated_at": row.updated_at or "",
+                        }
+                        self._case_memories[key] = record
+                        return record
+        except Exception:
+            logger.warning("case memory DB read failed; using mirror", exc_info=True)
+        return dict(mirror) if mirror is not None else None
+
+    async def save_case_memory(self, user_id: str, folder_id: str, data: dict[str, Any]) -> bool:
+        """Upsert one case memory record (owner-scoped by composite key)."""
+        key = f"{user_id}:{folder_id}"
+        now = _utcnow_iso()
+        self._case_memories[key] = {
+            "id": key,
+            "folder_id": folder_id,
+            "user_id": user_id,
+            "data": data,
+            "updated_at": now,
+        }
+        try:
+            if await self._ensure_db():
+                from sqlalchemy import delete
+
+                t = TABLES["case_memories"]
+                async with self._session_factory() as session:
+                    await session.execute(delete(t).where(t.c.id == key).where(t.c.user_id == user_id))
+                    await session.execute(
+                        t.insert(),
+                        {
+                            "id": key,
+                            "user_id": user_id,
+                            "folder_id": folder_id,
+                            "data": json.dumps(data, ensure_ascii=False, default=str),
+                            "updated_at": now,
+                        },
+                    )
+                    await session.commit()
+                return True
+        except Exception:
+            logger.warning("case memory DB save failed; mirror kept", exc_info=True)
+        return False
+
+    async def delete_case_memory(self, user_id: str, folder_id: str) -> bool:
+        key = f"{user_id}:{folder_id}"
+        self._case_memories.pop(key, None)
+        try:
+            if await self._ensure_db():
+                from sqlalchemy import delete
+
+                t = TABLES["case_memories"]
+                async with self._session_factory() as session:
+                    await session.execute(delete(t).where(t.c.id == key).where(t.c.user_id == user_id))
+                    await session.commit()
+                return True
+        except Exception:
+            logger.warning("case memory DB delete failed", exc_info=True)
+        return False
 
     async def create_share(
         self, user_id: str, query: str, answer: str, citations_json: str, confidence: float

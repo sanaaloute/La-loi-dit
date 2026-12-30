@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Building2, CreditCard, Loader2, LogOut, Settings, Trash2, UserCircle } from "lucide-react";
 import AppShell from "@/components/AppShell";
+import AssistantMemoryPanel from "@/components/AssistantMemoryPanel";
 import ErrorCard from "@/components/ui/ErrorCard";
 import GatePanel from "@/components/ui/GatePanel";
 import LoadingState from "@/components/ui/LoadingState";
@@ -324,6 +325,8 @@ export default function ComptePage() {
                 </div>
               )}
             </section>
+
+            <AssistantMemoryPanel token={token} />
 
             {/* Danger zone */}
             <section className="rounded-xl border border-red-700/30 bg-white p-5 shadow-panel sm:p-6">

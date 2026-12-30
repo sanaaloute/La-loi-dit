@@ -50,8 +50,11 @@ class GraphState(TypedDict, total=False):
     language: str  # response language requested by the user
     scenario_date: Optional[str]  # ISO date for legal timeline reasoning
     llm: Any  # per-request LLMClient override; nodes fall back to ctx.llm
+    case_id: str  # linked case folder id (optional)
+    case_memory_text: str  # persistent case memory digest (facts vs allegations)
 
     # --- pipeline artefacts ---
+    legal_reasoning: Any  # LegalReasoningChain (pydantic instance or serialized dict)
     guardrail: GuardrailResult
     route: str  # "retrieval" (default), "direct", or "general" — query router
     plan: RetrievalPlan

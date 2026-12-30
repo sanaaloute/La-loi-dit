@@ -98,6 +98,13 @@ USER_MIGRATIONS = [
     "ALTER TABLE users ADD COLUMN credits_reset_at VARCHAR(64) DEFAULT ''",
     "ALTER TABLE users ADD COLUMN tier_expires_at VARCHAR(64) DEFAULT ''",
     "ALTER TABLE usage ADD COLUMN credits REAL DEFAULT 0",
+    "CREATE TABLE IF NOT EXISTS case_memories ("
+    "id VARCHAR(140) PRIMARY KEY, "
+    "user_id VARCHAR(64), "
+    "folder_id VARCHAR(64), "
+    "data TEXT DEFAULT '', "
+    "updated_at VARCHAR(64)"
+    ")",
 ]
 
 workspaces = Table(
@@ -256,6 +263,18 @@ chat_attachments = Table(
     Column("created_at", String(64), index=True),
 )
 
+# Structured persistent case memory ("mémoire d'affaire") per user + case folder.
+# `id` = "<user_id>:<folder_id>" so primary keys can never collide across users.
+case_memories = Table(
+    "case_memories",
+    metadata,
+    Column("id", String(140), primary_key=True),
+    Column("user_id", String(64), index=True),
+    Column("folder_id", String(64), index=True),
+    Column("data", Text, default=""),  # JSON-encoded CaseMemory
+    Column("updated_at", String(64)),
+)
+
 TABLES = {
     "users": users,
     "workspaces": workspaces,
@@ -269,4 +288,5 @@ TABLES = {
     "dossier_folders": dossier_folders,
     "payments": payments,
     "chat_attachments": chat_attachments,
+    "case_memories": case_memories,
 }

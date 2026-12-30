@@ -93,3 +93,10 @@ Offres : Gratuit (quotas journaliers), Pro, Cabinet.
 - **Services de premier plan (FOREGROUND_SERVICE*)** : lecture/enregistrement audio — justifier « audio playback/recording visible à l'utilisateur ».
 - **Publicité** : aucune.
 - **Achats intégrés** : aucun dans l'app mobile (les abonnements se gèrent sur le site web — déclarer « contenu payant externe » si demandé).
+
+
+## Notes de version 1.4.0 (Play Console → Notes de version)
+
+```
+Nouvelle identité (logo balance + IA, couleurs saphir et or). Raisonnement juridique structuré dans les réponses. Nouvel espace « Mémoire & défense » : faits cités mot à mot, calculatrice de délais et alertes, chronologie, kit d'audience en langage simple (partageable), analyse d'un acte reçu et vérification de citations (Cite Check).
+```

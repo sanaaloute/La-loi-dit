@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import LogoMark from "./LogoMark";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { serifFont, type ThemeColors } from "../theme";
 import { useTheme } from "../theme-context";
@@ -26,7 +26,7 @@ export default function AuthShell({
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <View style={styles.brand}>
             <View style={styles.logo}>
-              <Ionicons name="scale" size={30} color={colors.gold} />
+              <LogoMark size={46} />
             </View>
             <Text style={styles.appName}>Yawoto</Text>
             <Text style={styles.tagline}>Le droit, cité à la source.</Text>
@@ -51,10 +51,23 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 18,
-    backgroundColor: colors.goldLight,
+    backgroundColor: "#102544",
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 12,
+  },
+  sparkBadge: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: "#7CC8FF",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 2,
+    borderColor: colors.surface,
   },
   appName: { fontFamily: serifFont, fontSize: 26, fontWeight: "700", color: colors.ink },
   tagline: { fontFamily: serifFont, fontSize: 14, fontWeight: "600", color: colors.gold, marginTop: 2 },
