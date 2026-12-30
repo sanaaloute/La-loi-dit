@@ -7,19 +7,17 @@
   </defs>
   <rect width="128" height="128" rx="28" fill="url(#bg)"/>
   <rect x="5" y="5" width="118" height="118" rx="23" fill="none" stroke="#E7B94C" stroke-opacity="0.22" stroke-width="1.5"/>
-  <g transform="translate(16 16) scale(0.75)">
-    <path d="M64 3C65.6 10.8 68.2 13.4 76 15C68.2 16.6 65.6 19.2 64 27C62.4 19.2 59.8 16.6 52 15C59.8 13.4 62.4 10.8 64 3Z" fill="#7CC8FF"/>
-    <g stroke="#E7B94C" stroke-linecap="round" fill="none">
-      <path d="M64 28V108" stroke-width="7" />
-      <path d="M22 34H106" stroke-width="7" />
-      <path d="M46 108H82" stroke-width="7" />
-      <path d="M32 118H96" stroke-width="7" />
-      <path d="M22 34L10 68M22 34L34 68" stroke-width="4.5" />
-      <path d="M106 34L94 68M106 34L118 68" stroke-width="4.5" />
-    </g>
-    <circle cx="22" cy="34" r="6.5" fill="#E7B94C"/>
-    <circle cx="106" cy="34" r="6.5" fill="#E7B94C"/>
-    <path d="M8 68H36C35.5 80.5 28.5 87 22 87C15.5 87 8.5 80.5 8 68Z" fill="#E7B94C"/>
-    <path d="M92 68H120C119.5 80.5 112.5 87 106 87C99.5 87 92.5 80.5 92 68Z" fill="#E7B94C"/>
+  <g transform="translate(16 16) scale(0.75)" stroke="#E7B94C" stroke-linecap="round" fill="none">
+    <circle cx="64" cy="14" r="7" stroke-width="5.5" />
+    <path d="M64 21V108" stroke-width="7" />
+    <path d="M22 36H106" stroke-width="7" />
+    <path d="M46 108H82" stroke-width="7" />
+    <path d="M32 118H96" stroke-width="7" />
+    <path d="M22 36L10 70M22 36L34 70" stroke-width="4.5" />
+    <path d="M106 36L94 70M106 36L118 70" stroke-width="4.5" />
+    <circle cx="22" cy="36" r="4" fill="#E7B94C" stroke="none" />
+    <circle cx="106" cy="36" r="4" fill="#E7B94C" stroke="none" />
+    <path d="M8 70H36C35.5 82.5 28.5 89 22 89C15.5 89 8.5 82.5 8 70Z" fill="#E7B94C" stroke="none" />
+    <path d="M92 70H120C119.5 82.5 112.5 89 106 89C99.5 89 92.5 82.5 92 70Z" fill="#E7B94C" stroke="none" />
   </g>
 </svg>

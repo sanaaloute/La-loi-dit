@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   ExternalLink,
-  GitBranch,
   Layers,
+  ListTree,
   Loader2,
   Play,
   RefreshCw,
   ShieldAlert,
-  Swords,
+  Users,
 } from "lucide-react";
 import {
   PERSPECTIVE_OPTIONS,
@@ -145,7 +145,7 @@ export default function StrategyPanel({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-2xl">
             <h3 className="flex items-center gap-2 text-base font-semibold text-gray-900">
-              <GitBranch className="h-4 w-4 text-accent" />
+              <ListTree className="h-4 w-4 text-accent" />
               Arbre des moyens &amp; simulation contradictoire
             </h3>
             <p className="mt-1 text-xs leading-relaxed text-gray-600">
@@ -214,7 +214,7 @@ export default function StrategyPanel({
                 </div>
                 <div className="rounded-xl border border-amber-500/25 p-3.5">
                   <p className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
-                    <Swords className="h-3.5 w-3.5" />
+                    <Users className="h-3.5 w-3.5" />
                     Ce que l'adversaire va plaider contre nous
                   </p>
                   <ArgumentList

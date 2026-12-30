@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
-  Brain,
+  BookMarked,
   ChevronRight,
   HelpCircle,
   Loader2,
@@ -11,7 +11,7 @@ import {
   Plus,
   RefreshCw,
   ShieldAlert,
-  Sparkles,
+  Scale,
   Trash2,
   Users,
 } from "lucide-react";
@@ -176,7 +176,7 @@ export default function CaseMemoryPanel({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-2xl">
             <h3 className="flex items-center gap-2 text-base font-semibold text-gray-900">
-              <Brain className="h-4 w-4 text-accent" />
+              <BookMarked className="h-4 w-4 text-accent" />
               Mémoire d'affaire persistante
             </h3>
             <p className="mt-1 text-xs leading-relaxed text-gray-600">
@@ -469,7 +469,7 @@ export default function CaseMemoryPanel({
       <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-panel">
         <div className="flex items-center justify-between gap-2">
           <h4 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
-            <Sparkles className="h-4 w-4 text-gold" />
+            <Scale className="h-4 w-4 text-gold" />
             Points juridiques &amp; moyens suivis ({memory.issues.length})
           </h4>
           <button

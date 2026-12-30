@@ -61,7 +61,7 @@ export default function LegalReasoningCard({
         accessibilityLabel="Raisonnement juridique structuré"
       >
         <View style={styles.headerLeft}>
-          <Ionicons name="git-network-outline" size={15} color={colors.accent} />
+          <Ionicons name="book-outline" size={15} color={colors.accent} />
           <Text style={styles.title}>Raisonnement juridique</Text>
           <View style={styles.countPill}>
             <Text style={styles.countPillText}>{chain.issues.length} point(s)</Text>

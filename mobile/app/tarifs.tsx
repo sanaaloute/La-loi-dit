@@ -266,7 +266,7 @@ export default function TarifsScreen() {
                     </Text>
                   </Text>
                   <View style={styles.planQuota}>
-                    <Ionicons name="sparkles-outline" size={13} color={colors.accent} />
+                    <Ionicons name="checkmark-circle-outline" size={13} color={colors.accent} />
                     <Text style={styles.planQuotaText}>
                       {formatPrice(plan.monthly_credits)} crédits IA / 30 jours
                     </Text>

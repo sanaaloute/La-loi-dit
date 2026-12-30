@@ -98,5 +98,5 @@ Offres : Gratuit (quotas journaliers), Pro, Cabinet.
 ## Notes de version 1.4.0 (Play Console → Notes de version)
 
 ```
-Nouvelle identité (logo balance + IA, couleurs saphir et or). Raisonnement juridique structuré dans les réponses. Nouvel espace « Mémoire & défense » : faits cités mot à mot, calculatrice de délais et alertes, chronologie, kit d'audience en langage simple (partageable), analyse d'un acte reçu et vérification de citations (Cite Check).
+Nouvelle identité (logo balance de la justice, couleurs saphir et or). Raisonnement juridique structuré dans les réponses. Nouvel espace « Mémoire & défense » : faits cités mot à mot, calculatrice de délais et alertes, chronologie, kit d'audience en langage simple (partageable), analyse d'un acte reçu et vérification de citations (Cite Check).
 ```

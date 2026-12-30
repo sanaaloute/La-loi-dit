@@ -3,16 +3,13 @@
 import { useState } from "react";
 import {
   AlertTriangle,
-  Brain,
   ChevronDown,
   ExternalLink,
-  GitBranch,
   Landmark,
   Layers,
   ListChecks,
   Scale,
   ShieldAlert,
-  Swords,
 } from "lucide-react";
 import type { EvidenceChunk, LegalReasoningChain } from "@/lib/api";
 import { RiskPill } from "@/components/case-prep/shared";
@@ -43,7 +40,7 @@ export default function LegalReasoningCard({
         className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-accent-light/60"
       >
         <span className="flex min-w-0 flex-wrap items-center gap-2">
-          <Brain className="h-4 w-4 shrink-0 text-accent" />
+          <Scale className="h-4 w-4 shrink-0 text-accent" />
           <span className="text-xs font-semibold text-gray-900">Raisonnement juridique structuré</span>
           <span className="rounded-full border border-accent/20 bg-white px-2 py-0.5 text-[10px] font-medium text-accent">
             {issueCount} point{issueCount > 1 ? "s" : ""} juridique{issueCount > 1 ? "s" : ""}
@@ -145,7 +142,7 @@ export default function LegalReasoningCard({
                     )}
                     {iss.opposing_argument && (
                       <p className="rounded-lg border-l-2 border-amber-500 bg-white px-2.5 py-1.5 text-gray-700">
-                        <Swords className="mr-1 inline h-3 w-3 text-amber-600" />
+                        <Scale className="mr-1 inline h-3 w-3 text-amber-600" />
                         <span className="font-semibold text-gray-900">Contre-argument adverse : </span>
                         {iss.opposing_argument}
                       </p>
@@ -206,7 +203,7 @@ export default function LegalReasoningCard({
           )}
 
           <p className="flex items-center gap-1 text-[10px] text-gray-400">
-            {chain.source === "llm" ? <GitBranch className="h-3 w-3" /> : <Layers className="h-3 w-3" />}
+            <Layers className="h-3 w-3" />
             Ce plan guide la rédaction de la réponse ; seules les sources officielles citées [n] font foi sur le droit.
           </p>
         </div>

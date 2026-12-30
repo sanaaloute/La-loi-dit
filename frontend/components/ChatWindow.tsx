@@ -5,7 +5,6 @@ import ReactMarkdown from "react-markdown";
 import {
   AlertTriangle,
   ArrowUp,
-  Brain,
   ChevronRight,
   FileSearch,
   FolderOpen,
@@ -14,6 +13,7 @@ import {
   Mic,
   Paperclip,
   Quote,
+  Scale,
   Square,
   ThumbsDown,
   ThumbsUp,
@@ -148,7 +148,7 @@ function ThinkingBlock({ text, live = false }: { text: string; live?: boolean })
         }}
         className="flex w-full items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-500"
       >
-        <Brain className="h-3.5 w-3.5 text-gray-400" />
+        <Scale className="h-3.5 w-3.5 text-gray-400" />
         Réflexion
         <ChevronRight className={`h-3 w-3 transition-transform ${open ? "rotate-90" : ""}`} />
       </button>

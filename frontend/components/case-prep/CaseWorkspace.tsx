@@ -3,12 +3,12 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Brain,
+  BookMarked,
   CalendarClock,
   FileCheck2,
-  GitBranch,
   Loader2,
   MessageSquare,
+  Scale,
   UploadCloud,
 } from "lucide-react";
 import {
@@ -73,10 +73,10 @@ export default function CaseWorkspace({
     };
   }, [folder.id, token, docs.length]);
 
-  const tabs: { key: WorkspaceTab; label: string; icon: typeof Brain; badge?: number }[] = [
-    { key: "memoire", label: "Mémoire du dossier", icon: Brain, badge: memory?.facts.length },
+  const tabs: { key: WorkspaceTab; label: string; icon: typeof Scale; badge?: number }[] = [
+    { key: "memoire", label: "Mémoire du dossier", icon: BookMarked, badge: memory?.facts.length },
     { key: "chronologie", label: "Chronologie & Délais", icon: CalendarClock, badge: memory?.deadlines.length },
-    { key: "moyens", label: "Moyens & Preuves", icon: GitBranch },
+    { key: "moyens", label: "Moyens & Preuves", icon: Scale },
     { key: "audience", label: "Préparation d'audience", icon: MessageSquare },
     { key: "citecheck", label: "Cite Check & Citator", icon: FileCheck2 },
   ];

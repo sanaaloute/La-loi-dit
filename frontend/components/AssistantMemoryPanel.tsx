@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Brain, Loader2, Trash2 } from "lucide-react";
+import { BookMarked, Loader2, Trash2 } from "lucide-react";
 import {
   deleteSingleMemory,
   eraseMemories,
@@ -61,7 +61,7 @@ export default function AssistantMemoryPanel({ token }: { token: string }) {
   return (
     <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-panel sm:p-6">
       <h2 className="mb-1.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-gray-700">
-        <Brain className="h-3.5 w-3.5 text-accent" />
+        <BookMarked className="h-3.5 w-3.5 text-accent" />
         Mémoire persistante &amp; style de réponse
       </h2>
       <p className="mb-4 text-xs leading-relaxed text-gray-500">

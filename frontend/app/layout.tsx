@@ -8,8 +8,8 @@ export const metadata: Metadata = {
     "Recherche juridique citée à la source (Burkina Faso et OHADA), mémoire d'affaire persistante, analyse de preuves, vérification de citations et préparation d'audience pour avocats et justiciables.",
   // Versioned icon URL bypasses any 1-year immutable cached legacy /icon.svg in browsers/CDN.
   icons: {
-    icon: [{ url: "/logo-icon.svg?v=2", type: "image/svg+xml" }],
-    shortcut: ["/logo-icon.svg?v=2"],
+    icon: [{ url: "/logo-icon.svg?v=3", type: "image/svg+xml" }],
+    shortcut: ["/logo-icon.svg?v=3"],
   },
 };
 

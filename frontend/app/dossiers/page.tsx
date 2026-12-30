@@ -6,7 +6,6 @@ import ReactMarkdown from "react-markdown";
 import {
   ArrowLeft,
   BookMarked,
-  Brain,
   FileText,
   FolderOpen,
   FolderPlus,
@@ -681,7 +680,7 @@ function DossiersContent() {
                         folderView === "pilotage" ? "bg-accent text-white shadow-sm" : "text-gray-600 hover:text-gray-900"
                       }`}
                     >
-                      <Brain className="h-3.5 w-3.5" /> Pilotage de l'affaire
+                      <Scale className="h-3.5 w-3.5" /> Pilotage de l'affaire
                     </button>
                     <button
                       type="button"

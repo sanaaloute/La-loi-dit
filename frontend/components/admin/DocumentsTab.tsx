@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { FolderPlus, Loader2, Plus, Search, Sparkles, Trash2, Upload, X } from "lucide-react";
+import { FolderPlus, Loader2, Plus, Search, Tag, Trash2, Upload, X } from "lucide-react";
 import ErrorCard from "@/components/ui/ErrorCard";
 import LoadingState from "@/components/ui/LoadingState";
 import {
@@ -406,7 +406,7 @@ export default function DocumentsTab() {
               {suggesting ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <Sparkles className="h-4 w-4 text-ink" />
+                <Tag className="h-4 w-4 text-ink" />
               )}
               {suggesting ? "Analyse en cours…" : "Suggérer les métadonnées (LLM)"}
             </button>

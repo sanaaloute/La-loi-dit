@@ -16,7 +16,6 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
 } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import CitationPanel from "@/components/CitationPanel";
@@ -411,7 +410,7 @@ export default function RedactionPage() {
                     </>
                   ) : (
                     <>
-                      <Sparkles className="h-4 w-4" />
+                      <FilePenLine className="h-4 w-4" />
                       Générer le document
                     </>
                   )}

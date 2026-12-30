@@ -117,7 +117,7 @@ function ThinkingBlock({
   return (
     <View style={styles.thinkingBox}>
       <Pressable onPress={() => setOpen((v) => !v)} style={styles.thinkingHeader}>
-        <Ionicons name="bulb-outline" size={12} color={colors.muted} />
+        <Ionicons name="book-outline" size={12} color={colors.muted} />
         <Text style={styles.thinkingTitle}>Réflexion</Text>
         <Ionicons name={open ? "chevron-down" : "chevron-forward"} size={12} color={colors.muted} />
       </Pressable>

@@ -20,8 +20,8 @@ import {
   Scale,
   Send,
   ShieldAlert,
-  Swords,
   UserCheck,
+  Users,
 } from "lucide-react";
 import {
   generateFolderHearingKit,
@@ -220,7 +220,7 @@ export default function HearingPrepPanel({
         {(
           [
             { key: "kit", title: "Mon kit d'audience", sub: "Fiche simple, imprimable, en langage citoyen", icon: ClipboardCheck },
-            { key: "sim", title: "Simulation d'audience", sub: "S'entraîner face à un juge ou à la partie adverse", icon: Swords },
+            { key: "sim", title: "Simulation d'audience", sub: "S'entraîner face à un juge ou à la partie adverse", icon: Gavel },
             { key: "triage", title: "Analyser un acte reçu", sub: "« On m'a remis ce papier, que faire et avant quand ? »", icon: FileWarning },
           ] as const
         ).map((t) => (
@@ -413,7 +413,7 @@ export default function HearingPrepPanel({
               {kit.expected_attacks.length > 0 && (
                 <div className="card-legal p-5">
                   <h4 className="flex items-center gap-2 text-base font-semibold text-gray-900">
-                    <Swords className="h-5 w-5 text-amber-600" />
+                    <Users className="h-5 w-5 text-amber-600" />
                     Ce que l'adversaire risque de dire — et ma réponse calme
                   </h4>
                   <div className="mt-3 space-y-3">
@@ -516,7 +516,7 @@ export default function HearingPrepPanel({
               {(
                 [
                   { key: "juge", label: "Face au juge (impartial et rigoureux)", icon: Gavel },
-                  { key: "partie_adverse", label: "Face à la partie adverse (offensive)", icon: Swords },
+                  { key: "partie_adverse", label: "Face à la partie adverse (offensive)", icon: Users },
                 ] as const
               ).map((r) => (
                 <button
@@ -634,7 +634,7 @@ export default function HearingPrepPanel({
                       )}
                       <div className="flex items-start gap-3">
                         <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sidebar text-gold-bright">
-                          {item.result?.role === "partie_adverse" ? <Swords className="h-4 w-4" /> : <Gavel className="h-4 w-4" />}
+                          {item.result?.role === "partie_adverse" ? <Users className="h-4 w-4" /> : <Gavel className="h-4 w-4" />}
                         </span>
                         <div className="max-w-[86%] rounded-2xl rounded-tl-sm border border-gray-200 bg-gray-50 px-4 py-3 text-sm leading-relaxed text-gray-900">
                           <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-gray-500">

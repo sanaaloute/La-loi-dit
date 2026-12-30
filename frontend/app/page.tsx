@@ -22,9 +22,6 @@ import {
   Search,
   ShieldCheck,
   ShieldAlert,
-  Sparkles,
-  Swords,
-  Zap,
 } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import FlagBf from "@/components/FlagBf";
@@ -175,7 +172,7 @@ export default function HomePage() {
                 disabled={query.trim().length === 0}
                 className="flex shrink-0 items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
               >
-                <Zap className="h-4 w-4" />
+                <Search className="h-4 w-4" />
                 <span className="hidden sm:inline">Analyser</span>
               </button>
             </div>
@@ -210,7 +207,7 @@ export default function HomePage() {
             </div>
             <ul className="mt-4 flex-1 space-y-2 text-xs leading-relaxed text-gray-700">
               <li className="flex items-start gap-2">
-                <Swords className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+                <Scale className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
                 <span><strong>Arbre des moyens &amp; stress-test :</strong> vos arguments, ceux de l'adversaire, vos réfutations et le niveau de risque.</span>
               </li>
               <li className="flex items-start gap-2">
@@ -274,7 +271,7 @@ export default function HomePage() {
             <section className="card-legal p-5">
               <div className="mb-4 flex items-center justify-between">
                 <h2 className="flex items-center gap-2 text-base font-semibold text-gray-900">
-                  <Sparkles className="h-4 w-4 text-gold" />
+                  <Gavel className="h-4 w-4 text-gold" />
                   Outils juridiques rapides
                 </h2>
               </div>

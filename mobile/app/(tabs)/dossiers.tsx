@@ -677,7 +677,7 @@ export default function DossiersScreen() {
                     style={[styles.modeSegment, analysisMode === "case" && styles.modeSegmentActive]}
                   >
                     <Ionicons
-                      name="scale-outline"
+                      name="book-outline"
                       size={13}
                       color={analysisMode === "case" ? colors.surfaceElevated : colors.muted}
                     />
